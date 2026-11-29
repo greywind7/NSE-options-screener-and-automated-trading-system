@@ -1164,7 +1164,8 @@ def run_single_experiment_day(bundle: Dict[str, Any], exp: ExpConfig, modes: Lis
             wins = bes = losses = 0
             gross = brok = net = 0.0
             for t in ct:
-                tb = float(t.metadata.get("brokerage", 60.0))
+                from core.common.charges import resolve_trade_charges
+                tb = resolve_trade_charges(t)
                 gp = float(t.realized_pnl)
                 npnl = gp - tb
                 gross += gp

@@ -320,7 +320,9 @@ flowchart LR
 
 ## 4. Summary Matrix & Historical Simulation Benchmark
 
-The table below compares the performance of all 8 new `v2` tracks against the full historical simulation dataset of **2026-11-19** (3,594,170 equity ticks, 7,312,841 option depth ticks, ₹250,000 capital per track, ₹30/order round-trip brokerage deducted):
+> **Active Fee Schedule (`core/common/charges.py`)**: Live execution and new simulations calculate round-trip transaction charges as `((₹20 entry + ₹20 exit) + 0.23% * (sell_price * quantity)) * 118% GST` (with `₹23.60` incurred on open entry legs). The historical **2026-11-19** snapshot table below reflects the earlier flat `₹30`/order rule prior to this fee revision.
+
+The table below compares the baseline `v2` tracks against the historical simulation dataset of **2026-11-19** (3,594,170 equity ticks, 7,312,841 option depth ticks, ₹250,000 capital per track, legacy flat ₹30/order round-trip brokerage deducted):
 
 | Track Name | Moneyness | Mode | Trades | Win % | Gross PnL | Brokerage | Net PnL | Return % |
 | :--- | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |

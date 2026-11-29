@@ -170,7 +170,9 @@ def _normalize_global_settings_for_mode(mode: str, params: Dict[str, Any]) -> Di
 
     shared = {
         "capital": float(glob["capital"]) if glob.get("capital") is not None else default_cap,
-        "brokerage_per_order": float(glob["brokerage_per_order"]) if glob.get("brokerage_per_order") is not None else float(mom.get("brokerage_per_order", 30.0)),
+        "brokerage_per_order": float(glob["brokerage_per_order"]) if glob.get("brokerage_per_order") is not None else float(mom.get("brokerage_per_order", 20.0)),
+        "sell_premium_charge_pct": float(mom.get("sell_premium_charge_pct", 0.0023)),
+        "gst_pct": float(mom.get("gst_pct", 0.18)),
         "min_pole_pct": float(glob["min_pole_pct"]) if glob.get("min_pole_pct") is not None else float(base_scoring.get("min_pole_pct", 0.005)),
         "min_candle_elapsed_sec": float(glob["min_candle_elapsed_sec"]) if glob.get("min_candle_elapsed_sec") is not None else float(base_scoring.get("min_candle_elapsed_sec", 15.0)),
         "flag_pole_buffer_pct": float(glob["flag_pole_buffer_pct"]) if glob.get("flag_pole_buffer_pct") is not None else float(base_scoring.get("flag_pole_buffer_pct", 0.25)),
@@ -301,7 +303,7 @@ def resolve_track_cache_specs(
         mode_glob = _normalize_global_settings_for_mode(mode, params)
         for desc in track_descriptors:
             key_payload = {
-                "cache_schema": 2,
+                "cache_schema": 3,
                 "date": c_date,
                 "mode": mode,
                 "track_name": desc["track_name"],

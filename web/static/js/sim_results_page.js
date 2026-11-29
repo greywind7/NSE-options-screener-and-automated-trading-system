@@ -287,8 +287,8 @@ window.SimResultsPage = {
           <span class="chip-val">${this.formatINR(g.capital || 250000, false)}</span>
         </div>
         <div class="srm-param-chip">
-          <span class="chip-label">Brokerage Fee</span>
-          <span class="chip-val">₹${g.brokerage_per_order || 30} / order (₹${(g.brokerage_per_order || 30) * 2} RT)</span>
+          <span class="chip-label">Charges Formula</span>
+          <span class="chip-val">₹${g.brokerage_per_order ?? 20}/order + 0.23% sell + 18% GST</span>
         </div>
         <div class="srm-param-chip">
           <span class="chip-label">Execution Latency</span>
@@ -517,7 +517,7 @@ window.SimResultsPage = {
         <td class="font-mono text-center">${tr.exit_time_str || '-'}</td>
         <td class="text-center">${exitReasonBadge}</td>
         <td class="font-mono text-right ${retClass}">${this.formatPct(tr.return_pct)}</td>
-        <td class="font-mono text-right" style="color:var(--text-dim);">₹${(tr.brokerage || 60).toFixed(2)}</td>
+        <td class="font-mono text-right" style="color:var(--text-dim);">₹${(tr.brokerage ?? 0).toFixed(2)}</td>
         <td class="font-mono text-right font-bold ${pnlClass}">${this.formatINR(tr.net_pnl)}</td>
       `;
 

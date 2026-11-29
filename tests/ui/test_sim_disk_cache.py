@@ -237,7 +237,7 @@ class TestSimDiskCacheAndPaths(unittest.TestCase):
         with open(os.path.join(logs_dir, "alerts", "alerts_2026-11-28.jsonl"), "w", encoding="utf-8") as f:
             f.write(json.dumps({"symbol": "RELIANCE", "timestamp": 1764300000.0, "score": 8.0}) + "\n")
         with open(os.path.join(logs_dir, "exec_logs", "scoring_engine.log"), "w", encoding="utf-8") as f:
-            f.write("2026-11-28 10:00:00 IST [INFO] [SCORING] Heartbeat ok\n")
+            f.write("[2026-11-28 10:00:00.000 IST] [INFO] [SCORING] Heartbeat ok\n")
         with open(os.path.join(self.rec_dir, "2026-11-28", "journal", "journal_paper_fast_momentum_ATM.jsonl"), "w", encoding="utf-8") as f:
             f.write(json.dumps({
                 "event": "TRADE_EXIT",

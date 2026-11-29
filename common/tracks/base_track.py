@@ -9,6 +9,13 @@ from typing import Any, Dict, List, Optional
 import time
 
 from common.interfaces import ExecutionContext, TradeState
+from core.common.charges import (
+    DEFAULT_BROKERAGE_PER_ORDER,
+    DEFAULT_GST_PCT,
+    DEFAULT_SELL_PREMIUM_CHARGE_PCT,
+    calculate_entry_charges,
+    calculate_round_trip_charges,
+)
 from core.common.ipc_schemas import ActionableOpportunity, OrderRequest, OrderResult
 from core.common.symbol_utils import is_option_contract, normalize_instrument_token
 
@@ -137,9 +144,13 @@ class BaseTrack(ABC):
         self.entry_freeze_minutes = _parse_time_to_minutes(self.entry_freeze_time, 15 * 60)
         self.eod_squareoff_minutes = _parse_time_to_minutes(self.eod_squareoff_time, 15 * 60 + 15)
 
-        # Brokerage per order (BUY & SELL legs = 2x brokerage_per_order round trip)
+        # Round-trip fee parameters: (2 * brokerage_per_order + sell_pct * sell_value) * (1 + gst_pct)
         brok = kwargs.get("brokerage_per_order")
-        self.brokerage_per_order: float = float(brok) if brok is not None else 30.0
+        self.brokerage_per_order: float = float(brok) if brok is not None else DEFAULT_BROKERAGE_PER_ORDER
+        s_pct = kwargs.get("sell_premium_charge_pct")
+        self.sell_premium_charge_pct: float = float(s_pct) if s_pct is not None else DEFAULT_SELL_PREMIUM_CHARGE_PCT
+        g_pct = kwargs.get("gst_pct")
+        self.gst_pct: float = float(g_pct) if g_pct is not None else DEFAULT_GST_PCT
         self.option_scaling_cfg: Dict[str, Any] = dict(kwargs.get("option_scaling_cfg") or {})
 
         # Capital Availability Management (replaces arbitrary max_trades limits)
@@ -339,6 +350,10 @@ class BaseTrack(ABC):
                 "entry_reason": entry_reason,
                 "preferred_mode": self.preferred_mode,
                 "required_capital": required_capital,
+                "entry_charges": calculate_entry_charges(
+                    brokerage_per_order=self.brokerage_per_order,
+                    gst_pct=self.gst_pct,
+                ),
                 "convexity_scale": conv_scale,
                 "target_pct": eff_target_pct,
                 "sl_pct": eff_sl_pct,
@@ -508,9 +523,16 @@ class BaseTrack(ABC):
         trade.exit_time = ts
         trade.exit_reason = reason
         trade.realized_pnl = (exit_price - trade.entry_price) * trade.quantity
-        round_trip_brokerage = 2.0 * getattr(self, "brokerage_per_order", 30.0)
-        trade.metadata["brokerage"] = round_trip_brokerage
-        trade.metadata["net_pnl"] = trade.realized_pnl - round_trip_brokerage
+        total_charges = calculate_round_trip_charges(
+            sell_price=exit_price,
+            quantity=trade.quantity,
+            brokerage_per_order=getattr(self, "brokerage_per_order", DEFAULT_BROKERAGE_PER_ORDER),
+            sell_charge_pct=getattr(self, "sell_premium_charge_pct", DEFAULT_SELL_PREMIUM_CHARGE_PCT),
+            gst_pct=getattr(self, "gst_pct", DEFAULT_GST_PCT),
+        )
+        trade.metadata["brokerage"] = total_charges
+        trade.metadata["gross_pnl"] = round(trade.realized_pnl, 2)
+        trade.metadata["net_pnl"] = round(trade.realized_pnl - total_charges, 2)
 
         order_id = f"EXIT_{trade.trade_id}"
         req = OrderRequest(

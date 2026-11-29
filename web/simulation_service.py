@@ -16,6 +16,12 @@ import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 import polars as pl
 
+from core.common.charges import (
+    DEFAULT_BROKERAGE_PER_ORDER,
+    DEFAULT_GST_PCT,
+    DEFAULT_SELL_PREMIUM_CHARGE_PCT,
+    resolve_trade_charges,
+)
 from core.common.logging_utils import get_logger
 from core.common.time_utils import IST
 
@@ -420,7 +426,17 @@ class SimulationService:
                 "brokerage_per_order": float(
                     momentum["brokerage_per_order"]
                     if momentum.get("brokerage_per_order") is not None
-                    else cfg_mgr.execution.get("execution", {}).get("brokerage_per_order", 30.0)
+                    else cfg_mgr.execution.get("execution", {}).get("brokerage_per_order", DEFAULT_BROKERAGE_PER_ORDER)
+                ),
+                "sell_premium_charge_pct": float(
+                    momentum["sell_premium_charge_pct"]
+                    if momentum.get("sell_premium_charge_pct") is not None
+                    else cfg_mgr.execution.get("execution", {}).get("sell_premium_charge_pct", DEFAULT_SELL_PREMIUM_CHARGE_PCT)
+                ),
+                "gst_pct": float(
+                    momentum["gst_pct"]
+                    if momentum.get("gst_pct") is not None
+                    else cfg_mgr.execution.get("execution", {}).get("gst_pct", DEFAULT_GST_PCT)
                 ),
                 "min_pole_pct": float(scoring_cfg.get("min_pole_pct", 0.005)),
                 "min_candle_elapsed_sec": float(scoring_cfg.get("min_candle_elapsed_sec", 15.0)),
@@ -905,7 +921,9 @@ class SimulationService:
         capital = float(glob["capital"]) if glob.get("capital") is not None else 250000.0
         min_delay_ms = float(glob["min_delay_ms"]) if glob.get("min_delay_ms") is not None else 200.0
         max_delay_ms = float(glob["max_delay_ms"]) if glob.get("max_delay_ms") is not None else 500.0
-        brokerage = float(glob["brokerage_per_order"]) if glob.get("brokerage_per_order") is not None else 30.0
+        brokerage = float(glob["brokerage_per_order"]) if glob.get("brokerage_per_order") is not None else DEFAULT_BROKERAGE_PER_ORDER
+        sell_charge_pct = float(glob["sell_premium_charge_pct"]) if glob.get("sell_premium_charge_pct") is not None else DEFAULT_SELL_PREMIUM_CHARGE_PCT
+        gst_pct = float(glob["gst_pct"]) if glob.get("gst_pct") is not None else DEFAULT_GST_PCT
         min_pole_pct = float(glob["min_pole_pct"]) if glob.get("min_pole_pct") is not None else 0.005
         freeze_time = glob.get("entry_freeze_time", "15:00")
         squareoff_time = glob.get("eod_squareoff_time", "15:15")
@@ -920,6 +938,8 @@ class SimulationService:
             min_delay_ms=min_delay_ms,
             max_delay_ms=max_delay_ms,
             brokerage_per_order=brokerage,
+            sell_charge_pct=sell_charge_pct,
+            gst_pct=gst_pct,
             min_pole_pct=min_pole_pct,
             entry_freeze_time=freeze_time,
             eod_squareoff_time=squareoff_time,
@@ -1010,7 +1030,12 @@ class SimulationService:
                     pnl = float(tr.get("realized_pnl", 0.0))
                     ret_pct = (exit_p - entry_p) / entry_p if entry_p > 0 else 0.0
                     tr_meta = tr.get("metadata") or {}
-                    fee = float(tr_meta.get("brokerage", 2.0 * brokerage))
+                    fee = resolve_trade_charges(
+                        tr,
+                        brokerage_per_order=brokerage,
+                        sell_charge_pct=sell_charge_pct,
+                        gst_pct=gst_pct,
+                    )
 
                     tr_copy["pnl"] = round(pnl, 2)
                     tr_copy["return_pct"] = round(ret_pct * 100.0, 2)
@@ -1178,7 +1203,17 @@ class SimulationService:
         brok_val = (
             float(glob["brokerage_per_order"])
             if glob.get("brokerage_per_order") is not None
-            else float(mom_cfg.get("brokerage_per_order", 30.0))
+            else float(mom_cfg.get("brokerage_per_order", DEFAULT_BROKERAGE_PER_ORDER))
+        )
+        sell_pct_val = (
+            float(glob["sell_premium_charge_pct"])
+            if glob.get("sell_premium_charge_pct") is not None
+            else float(mom_cfg.get("sell_premium_charge_pct", DEFAULT_SELL_PREMIUM_CHARGE_PCT))
+        )
+        gst_val = (
+            float(glob["gst_pct"])
+            if glob.get("gst_pct") is not None
+            else float(mom_cfg.get("gst_pct", DEFAULT_GST_PCT))
         )
         return {
             "strategies": {
@@ -1187,6 +1222,8 @@ class SimulationService:
                     "tracks": track_params_dict,
                     "track_profile": params.get("track_profile", "default"),
                     "brokerage_per_order": brok_val,
+                    "sell_premium_charge_pct": sell_pct_val,
+                    "gst_pct": gst_val,
                     "entry_freeze_time": glob.get("entry_freeze_time", "15:00"),
                     "eod_squareoff_time": glob.get("eod_squareoff_time", "15:15"),
                     "scoring_engine_3_0": base_scoring,

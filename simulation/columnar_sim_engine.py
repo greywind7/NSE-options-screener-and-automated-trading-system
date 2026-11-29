@@ -24,6 +24,13 @@ import polars as pl
 from common.interfaces import ExecutionContext, TradeState
 from core.candles.candle_manager import CandleManager
 from core.candles.shm_layout import unlink_shm
+from core.common.charges import (
+    DEFAULT_BROKERAGE_PER_ORDER,
+    DEFAULT_GST_PCT,
+    DEFAULT_SELL_PREMIUM_CHARGE_PCT,
+    calculate_round_trip_charges,
+    resolve_trade_charges,
+)
 from core.common.ipc_schemas import (
     ActionableOpportunity,
     OrderRequest,
@@ -157,6 +164,8 @@ class ColumnarSimEngine:
         entry_freeze_time: Optional[str] = None,
         eod_squareoff_time: Optional[str] = None,
         brokerage_per_order: Optional[float] = None,
+        sell_charge_pct: Optional[float] = None,
+        gst_pct: Optional[float] = None,
         strategy_cfg: Optional[Dict[str, Any]] = None,
         cached_equity_df: Optional[pl.DataFrame] = None,
         cached_options_df: Optional[pl.DataFrame] = None,
@@ -198,9 +207,37 @@ class ColumnarSimEngine:
                 )
                 if v is not None
             ),
-            30.0,
+            DEFAULT_BROKERAGE_PER_ORDER,
         )
         self.brokerage_per_order = float(brok_cand)
+        self.sell_charge_pct = float(
+            next(
+                (
+                    v
+                    for v in (
+                        sell_charge_pct,
+                        strat_momentum.get("sell_premium_charge_pct"),
+                        exec_cfg.get("sell_premium_charge_pct"),
+                    )
+                    if v is not None
+                ),
+                DEFAULT_SELL_PREMIUM_CHARGE_PCT,
+            )
+        )
+        self.gst_pct = float(
+            next(
+                (
+                    v
+                    for v in (
+                        gst_pct,
+                        strat_momentum.get("gst_pct"),
+                        exec_cfg.get("gst_pct"),
+                    )
+                    if v is not None
+                ),
+                DEFAULT_GST_PCT,
+            )
+        )
 
         self.entry_freeze_time = (
             entry_freeze_time
@@ -655,9 +692,9 @@ class ColumnarSimEngine:
             entry_freeze_time=self.entry_freeze_time,
             eod_squareoff_time=self.eod_squareoff_time,
         )
-        if self.capital:
-            cap_val = float(self.capital)
-            for t in tracks.values():
+        for t in tracks.values():
+            if self.capital:
+                cap_val = float(self.capital)
                 if hasattr(t, "total_capital"):
                     t.total_capital = cap_val
                     if not getattr(t, "shared_pool", True) and getattr(t, "sub_tracks", None):
@@ -666,6 +703,11 @@ class ColumnarSimEngine:
                             st.allocated_capital = share
                 else:
                     t.allocated_capital = cap_val
+            targets = [t] + list(getattr(t, "sub_tracks", []) or [])
+            for tgt in targets:
+                tgt.brokerage_per_order = self.brokerage_per_order
+                tgt.sell_premium_charge_pct = self.sell_charge_pct
+                tgt.gst_pct = self.gst_pct
         return tracks
 
     def run_simulation(self) -> Dict[str, Dict[str, Any]]:
@@ -1152,7 +1194,6 @@ class ColumnarSimEngine:
             else cfg.strategy.get("strategies", {}).get("momentum", {})
         )
         t_cfg = strat_mom.get("tracks", {}) or cfg.strategy.get("strategies", {}).get("momentum", {}).get("tracks", {})
-        round_trip_brokerage = 2.0 * self.brokerage_per_order
         mode_start_caps = {
             m: float(
                 self.capital
@@ -1219,11 +1260,18 @@ class ColumnarSimEngine:
                         bid = float(row.get("bid", 0.0) or row.get("ltp", 0.0))
                         if bid >= target_p or bid <= sl_p:
                             pnl = (bid - entry_ask) * qty
+                            charges = calculate_round_trip_charges(
+                                sell_price=bid,
+                                quantity=qty,
+                                brokerage_per_order=self.brokerage_per_order,
+                                sell_charge_pct=self.sell_charge_pct,
+                                gst_pct=self.gst_pct,
+                            )
                             st = results["paper"][tr]
                             st["trades"] += 1
                             st["gross_pnl"] += pnl
-                            st["total_brokerage"] += round_trip_brokerage
-                            st["net_pnl"] += (pnl - round_trip_brokerage)
+                            st["total_brokerage"] += charges
+                            st["net_pnl"] += (pnl - charges)
                             ret_p = (bid - entry_ask) / entry_ask if entry_ask > 0 else 0.0
                             if ret_p > 0.025:
                                 st["wins"] += 1
@@ -1243,11 +1291,18 @@ class ColumnarSimEngine:
                         bid = float(row.get("bid", 0.0) or row.get("ltp", 0.0))
                         if bid >= target_d or bid <= sl_d:
                             pnl = (bid - delayed_ask) * qty
+                            charges = calculate_round_trip_charges(
+                                sell_price=bid,
+                                quantity=qty,
+                                brokerage_per_order=self.brokerage_per_order,
+                                sell_charge_pct=self.sell_charge_pct,
+                                gst_pct=self.gst_pct,
+                            )
                             dst = results["paper_delayed"][tr]
                             dst["trades"] += 1
                             dst["gross_pnl"] += pnl
-                            dst["total_brokerage"] += round_trip_brokerage
-                            dst["net_pnl"] += (pnl - round_trip_brokerage)
+                            dst["total_brokerage"] += charges
+                            dst["net_pnl"] += (pnl - charges)
                             ret_d = (bid - delayed_ask) / delayed_ask if delayed_ask > 0 else 0.0
                             if ret_d > 0.025:
                                 dst["wins"] += 1
@@ -1331,7 +1386,12 @@ class ColumnarSimEngine:
                     }
                 st = results[mode][tr]
                 st["trades"] += 1
-                trade_brokerage = float(trade.metadata.get("brokerage", round_trip_brokerage))
+                trade_brokerage = resolve_trade_charges(
+                    trade,
+                    brokerage_per_order=self.brokerage_per_order,
+                    sell_charge_pct=self.sell_charge_pct,
+                    gst_pct=self.gst_pct,
+                )
                 st["gross_pnl"] += trade.realized_pnl
                 st["total_brokerage"] += trade_brokerage
                 net_pnl = trade.realized_pnl - trade_brokerage
@@ -1358,6 +1418,9 @@ class ColumnarSimEngine:
 
             for tr, st in results[mode].items():
                 st.setdefault("breakevens", 0)
+                st["total_brokerage"] = round(st["total_brokerage"], 2)
+                st["gross_pnl"] = round(st["gross_pnl"], 2)
+                st["net_pnl"] = round(st["net_pnl"], 2)
                 st["end_capital"] = st["start_capital"] + st["net_pnl"]
                 st["return_pct"] = (st["net_pnl"] / st["start_capital"] * 100.0) if st["start_capital"] > 0 else 0.0
 
@@ -1486,8 +1549,6 @@ class ColumnarSimEngine:
             total_journal_brokerage = 0.0
             total_journal_net = 0.0
 
-            round_trip_brokerage = 2.0 * self.brokerage_per_order
-
             for idx, t in enumerate(trades, 1):
                 from datetime import datetime
                 from core.common.time_utils import IST
@@ -1500,7 +1561,12 @@ class ColumnarSimEngine:
                 raw_arch = str(t.metadata.get("archetype") or "UNKNOWN")
                 trigger_str = ARCHETYPE_LABELS.get(raw_arch, raw_arch)
 
-                trade_brokerage = float(t.metadata.get("brokerage", round_trip_brokerage))
+                trade_brokerage = resolve_trade_charges(
+                    t,
+                    brokerage_per_order=self.brokerage_per_order,
+                    sell_charge_pct=self.sell_charge_pct,
+                    gst_pct=self.gst_pct,
+                )
                 gross_pnl = t.realized_pnl
                 net_pnl = gross_pnl - trade_brokerage
 
@@ -1556,9 +1622,15 @@ class ColumnarSimEngine:
                 with open(journal_path, "w", encoding="utf-8") as jf:
                     for t in trades:
                         t_dict = t.to_dict()
-                        t_dict["brokerage"] = t.metadata.get("brokerage", round_trip_brokerage)
-                        t_dict["net_pnl"] = t.realized_pnl - t_dict["brokerage"]
-                        t_dict["gross_pnl"] = t.realized_pnl
+                        t_charges = resolve_trade_charges(
+                            t,
+                            brokerage_per_order=self.brokerage_per_order,
+                            sell_charge_pct=self.sell_charge_pct,
+                            gst_pct=self.gst_pct,
+                        )
+                        t_dict["brokerage"] = t_charges
+                        t_dict["net_pnl"] = round(t.realized_pnl - t_charges, 2)
+                        t_dict["gross_pnl"] = round(t.realized_pnl, 2)
                         trigger_label = ARCHETYPE_LABELS.get(str(t.metadata.get("archetype") or t.entry_reason or "UNKNOWN"), str(t.metadata.get("archetype") or t.entry_reason or "UNKNOWN"))
                         t_dict["trigger"] = trigger_label
                         t_dict["entry_reason"] = trigger_label

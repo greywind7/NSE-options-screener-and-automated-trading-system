@@ -14,6 +14,7 @@ import statistics
 from collections import defaultdict
 from typing import Any, Dict, List, Optional, Tuple
 
+from core.common.charges import resolve_trade_charges
 from web.regime_classifier import REGIME_LABELS, classify_trade_window
 
 DEFAULT_START_CAPITAL = 250000.0
@@ -143,7 +144,7 @@ def _extract_session_track_view(
         for tr in filtered_trades:
             ret_pct = float(tr.get("return_pct") or 0.0)
             tr_net = float(tr.get("net_pnl") or 0.0)
-            tr_brok = float(tr.get("brokerage") if tr.get("brokerage") is not None else 60.0)
+            tr_brok = resolve_trade_charges(tr)
             tr_gross = float(tr.get("gross_pnl") if tr.get("gross_pnl") is not None else (tr_net + tr_brok))
             gross_pnl += tr_gross
             total_brokerage += tr_brok

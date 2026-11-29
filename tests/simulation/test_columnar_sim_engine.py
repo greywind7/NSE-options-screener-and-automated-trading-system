@@ -240,18 +240,18 @@ class TestColumnarSimEngine(unittest.TestCase):
         results = sim._build_results()
         tp_res = results["paper"]["trend_pullback"]
 
-        # 3 trades * (2 * 30.0) = 180.0 total brokerage
+        # 3 trades with brokerage=30/side + 0.23% sell premium + 18% GST = 73.79 + 73.55 + 73.38 = 220.72
         self.assertEqual(tp_res["gross_pnl"], 65.0)
-        self.assertEqual(tp_res["total_brokerage"], 180.0)
-        self.assertEqual(tp_res["net_pnl"], -115.0)
-        self.assertEqual(tp_res["end_capital"], 250000.0 - 115.0)
+        self.assertAlmostEqual(tp_res["total_brokerage"], 220.72, places=2)
+        self.assertAlmostEqual(tp_res["net_pnl"], -155.72, places=2)
+        self.assertAlmostEqual(tp_res["end_capital"], 250000.0 - 155.72, places=2)
 
         # Verify summary output table has all required columns
         summary_out = sim.print_summary(results)
         self.assertIn("GROSS PNL", summary_out)
         self.assertIn("BROKERAGE", summary_out)
         self.assertIn("NET PNL (INR)", summary_out)
-        self.assertIn("₹180.00", summary_out)
+        self.assertIn("₹220.72", summary_out)
 
         # Verify journal output
         journal_out = sim.print_journal()

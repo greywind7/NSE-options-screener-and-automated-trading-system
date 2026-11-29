@@ -601,7 +601,7 @@ window.SimulationTab = {
     const maxDelayEl = document.getElementById("sim-max-delay");
     if (maxDelayEl) maxDelayEl.value = g.max_delay_ms || 500;
     const brokEl = document.getElementById("sim-brokerage");
-    if (brokEl) brokEl.value = g.brokerage_per_order || 30;
+    if (brokEl) brokEl.value = g.brokerage_per_order ?? 20;
     const minPoleEl = document.getElementById("sim-min-pole");
     if (minPoleEl) minPoleEl.value = ((g.min_pole_pct || 0.005) * 100).toFixed(2);
     const frzEl = document.getElementById("sim-freeze-time");
@@ -1500,8 +1500,8 @@ window.SimulationTab = {
           <span class="chip-val">${window.App.formatINR(g.capital || 250000, false)}</span>
         </div>
         <div class="srm-param-chip">
-          <span class="chip-label">Brokerage Fee</span>
-          <span class="chip-val">₹${g.brokerage_per_order || 30} / order (₹${(g.brokerage_per_order || 30) * 2} RT)</span>
+          <span class="chip-label">Charges Formula</span>
+          <span class="chip-val">₹${g.brokerage_per_order ?? 20}/order + 0.23% sell + 18% GST</span>
         </div>
         <div class="srm-param-chip">
           <span class="chip-label">Execution Latency</span>
@@ -1730,7 +1730,7 @@ window.SimulationTab = {
         <td class="font-mono text-center">${tr.exit_time_str || '-'}</td>
         <td class="text-center">${exitReasonBadge}</td>
         <td class="font-mono text-right ${retClass}">${window.App.formatPct(tr.return_pct)}</td>
-        <td class="font-mono text-right" style="color:var(--text-dim);">₹${(tr.brokerage || 60).toFixed(2)}</td>
+        <td class="font-mono text-right" style="color:var(--text-dim);">₹${(tr.brokerage ?? 0).toFixed(2)}</td>
         <td class="font-mono text-right font-bold ${pnlClass}">${window.App.formatINR(tr.net_pnl)}</td>
       `;
 

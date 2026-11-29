@@ -22,6 +22,12 @@ import zmq
 
 from common.interfaces import ExecutionContext, TradeState
 from core.auth.groww_auth import generate_groww_access_token, GROWW_API_BASE_URL, GROWW_TOKEN_URL
+from core.common.charges import (
+    DEFAULT_BROKERAGE_PER_ORDER,
+    DEFAULT_GST_PCT,
+    DEFAULT_SELL_PREMIUM_CHARGE_PCT,
+    calculate_round_trip_charges,
+)
 from core.common.ipc_schemas import (
     ActionableOpportunity,
     OrderRequest,
@@ -73,6 +79,8 @@ class LiveSuperstructure(BaseSuperstructure):
         output_csv: str = "logs/trade_journals/live_trades.csv",
         state_file: Optional[str] = None,
         brokerage_per_order: Optional[float] = None,
+        sell_charge_pct: Optional[float] = None,
+        gst_pct: Optional[float] = None,
         debug_log: Optional[str] = "logs/exec_logs/debug.log",
         live_confirmed: bool = False,
         initial_capital: Optional[float] = None,
@@ -119,10 +127,28 @@ class LiveSuperstructure(BaseSuperstructure):
             else (
                 live_cfg["brokerage_per_order"]
                 if "brokerage_per_order" in live_cfg
-                else root_exec_cfg.get("brokerage_per_order", 30.0)
+                else root_exec_cfg.get("brokerage_per_order", DEFAULT_BROKERAGE_PER_ORDER)
             )
         )
         eff_brok = float(brok_cand)
+        eff_sell_pct = float(
+            sell_charge_pct
+            if sell_charge_pct is not None
+            else (
+                live_cfg["sell_premium_charge_pct"]
+                if "sell_premium_charge_pct" in live_cfg
+                else root_exec_cfg.get("sell_premium_charge_pct", DEFAULT_SELL_PREMIUM_CHARGE_PCT)
+            )
+        )
+        eff_gst_pct = float(
+            gst_pct
+            if gst_pct is not None
+            else (
+                live_cfg["gst_pct"]
+                if "gst_pct" in live_cfg
+                else root_exec_cfg.get("gst_pct", DEFAULT_GST_PCT)
+            )
+        )
         eff_cap = float(self.risk_mgr.starting_capital)
         eff_recon_sec = float(reconciliation_interval_sec if reconciliation_interval_sec is not None else live_cfg.get("reconciliation_interval_sec", 30.0))
         eff_quar_sec = float(settlement_quarantine_sec if settlement_quarantine_sec is not None else live_cfg.get("settlement_quarantine_sec", 10.0))
@@ -141,6 +167,8 @@ class LiveSuperstructure(BaseSuperstructure):
         else:
             self.state_file = os.path.join(os.path.dirname(os.path.abspath(self.output_csv)), "live_positions_state.json")
         self.brokerage_per_order = eff_brok
+        self.sell_charge_pct = eff_sell_pct
+        self.gst_pct = eff_gst_pct
         self.debug_log = debug_log
         self.live_confirmed = bool(live_confirmed)
         self.initial_capital = eff_cap
@@ -535,7 +563,14 @@ class LiveSuperstructure(BaseSuperstructure):
                         if p_pop:
                             ep = float(p_pop.get("entry_price", 0.0))
                             gross = (exec_price - ep) * quantity
-                            net = gross - (self.brokerage_per_order * 2.0)
+                            charges = calculate_round_trip_charges(
+                                sell_price=exec_price,
+                                quantity=quantity,
+                                brokerage_per_order=self.brokerage_per_order,
+                                sell_charge_pct=self.sell_charge_pct,
+                                gst_pct=self.gst_pct,
+                            )
+                            net = gross - charges
                             closed_rec = {
                                 "order_id": sl_order_id,
                                 "symbol": symbol,
@@ -545,7 +580,7 @@ class LiveSuperstructure(BaseSuperstructure):
                                 "entry_price": ep,
                                 "exit_price": exec_price,
                                 "gross_pnl": gross,
-                                "brokerage": self.brokerage_per_order * 2.0,
+                                "brokerage": charges,
                                 "net_pnl": net,
                                 "entry_time": p_pop.get("entry_time", now_ts),
                                 "exit_time": now_ts,
@@ -690,7 +725,14 @@ class LiveSuperstructure(BaseSuperstructure):
                     if pos:
                         ep = pos.get("entry_price", exec_price)
                         gross = (exec_price - ep) * quantity
-                        net = gross - (self.brokerage_per_order * 2.0)
+                        charges = calculate_round_trip_charges(
+                            sell_price=exec_price,
+                            quantity=quantity,
+                            brokerage_per_order=self.brokerage_per_order,
+                            sell_charge_pct=self.sell_charge_pct,
+                            gst_pct=self.gst_pct,
+                        )
+                        net = gross - charges
                         closed_rec = {
                             "order_id": groww_order_id,
                             "symbol": symbol,
@@ -700,7 +742,7 @@ class LiveSuperstructure(BaseSuperstructure):
                             "entry_price": ep,
                             "exit_price": exec_price,
                             "gross_pnl": gross,
-                            "brokerage": self.brokerage_per_order * 2.0,
+                            "brokerage": charges,
                             "net_pnl": net,
                             "entry_time": pos.get("entry_time", now_ts),
                             "exit_time": now_ts,
@@ -830,7 +872,14 @@ class LiveSuperstructure(BaseSuperstructure):
 
                     ep = pos["entry_price"]
                     gross = (fill_price - ep) * quantity
-                    net = gross - (self.brokerage_per_order * 2.0)
+                    charges = calculate_round_trip_charges(
+                        sell_price=fill_price,
+                        quantity=quantity,
+                        brokerage_per_order=self.brokerage_per_order,
+                        sell_charge_pct=self.sell_charge_pct,
+                        gst_pct=self.gst_pct,
+                    )
+                    net = gross - charges
                     closed_rec = {
                         "order_id": ref_id,
                         "symbol": symbol,
@@ -840,7 +889,7 @@ class LiveSuperstructure(BaseSuperstructure):
                         "entry_price": ep,
                         "exit_price": fill_price,
                         "gross_pnl": gross,
-                        "brokerage": self.brokerage_per_order * 2.0,
+                        "brokerage": charges,
                         "net_pnl": net,
                         "entry_time": pos["entry_time"],
                         "exit_time": now_ts,
@@ -1223,7 +1272,14 @@ class LiveSuperstructure(BaseSuperstructure):
                         exit_p = float(q["bid"]) if q.get("bid") is not None else 0.0
 
                     gross = (exit_p - ep) * qty
-                    net = gross - (self.brokerage_per_order * 2.0)
+                    charges = calculate_round_trip_charges(
+                        sell_price=exit_p,
+                        quantity=qty,
+                        brokerage_per_order=self.brokerage_per_order,
+                        sell_charge_pct=self.sell_charge_pct,
+                        gst_pct=self.gst_pct,
+                    )
+                    net = gross - charges
                     closed_rec = {
                         "order_id": pos.get("order_id", f"GW-GHOST-{int(now_ts)}"),
                         "symbol": sym,
@@ -1233,7 +1289,7 @@ class LiveSuperstructure(BaseSuperstructure):
                         "entry_price": ep,
                         "exit_price": exit_p,
                         "gross_pnl": gross,
-                        "brokerage": self.brokerage_per_order * 2.0,
+                        "brokerage": charges,
                         "net_pnl": net,
                         "entry_time": entry_time,
                         "exit_time": now_ts,
@@ -1496,7 +1552,14 @@ class LiveSuperstructure(BaseSuperstructure):
                 fp = fill_price or float(pos.get("current_sl", ep * 0.85))
                 qty = int(pos.get("quantity", 0))
                 gross = (fp - ep) * qty
-                net = gross - (self.brokerage_per_order * 2.0)
+                charges = calculate_round_trip_charges(
+                    sell_price=fp,
+                    quantity=qty,
+                    brokerage_per_order=self.brokerage_per_order,
+                    sell_charge_pct=self.sell_charge_pct,
+                    gst_pct=self.gst_pct,
+                )
+                net = gross - charges
                 now_ts = time.time()
                 tsym = pos.get("symbol", "")
                 is_trailing = float(pos.get("current_sl", 0.0)) > (ep * (1.0 - (self.option_sl_pct / 100.0)) + 0.05)
@@ -1511,7 +1574,7 @@ class LiveSuperstructure(BaseSuperstructure):
                     "entry_price": ep,
                     "exit_price": fp,
                     "gross_pnl": gross,
-                    "brokerage": self.brokerage_per_order * 2.0,
+                    "brokerage": charges,
                     "net_pnl": net,
                     "entry_time": pos.get("entry_time", now_ts),
                     "exit_time": now_ts,

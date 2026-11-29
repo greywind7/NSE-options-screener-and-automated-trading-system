@@ -323,15 +323,15 @@ class TestGrowwLiveAdapter(unittest.TestCase):
             trade = adapter.closed_trades[0]
             # Gross = (60.0 - 50.0) * 175 = 1750.0
             self.assertEqual(trade["gross_pnl"], 1750.0)
-            # Brokerage = 20.0 * 2 = 40.0
-            self.assertEqual(trade["brokerage"], 40.0)
-            self.assertEqual(trade["net_pnl"], 1710.0)
+            # Charges = ((20.0 * 2) + 0.0023 * (60.0 * 175)) * 1.18 = (40 + 24.15) * 1.18 = 75.70
+            self.assertAlmostEqual(trade["brokerage"], 75.70, places=2)
+            self.assertAlmostEqual(trade["net_pnl"], 1674.30, places=2)
 
             summary = adapter.get_portfolio_summary()
             self.assertEqual(summary["wins"], 1)
             self.assertEqual(summary["losses"], 0)
             self.assertEqual(summary["win_rate"], 100.0)
-            self.assertEqual(summary["net_realized"], 1710.0)
+            self.assertAlmostEqual(summary["net_realized"], 1674.30, places=2)
             adapter.shutdown()
 
     def test_groww_adapter_polling_lifecycle(self):

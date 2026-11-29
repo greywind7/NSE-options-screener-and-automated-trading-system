@@ -111,7 +111,7 @@ Before allocating real capital to [`LiveSuperstructure`](file:///Users/yorha/Doc
 - **Single Canonical Strike Resolver (`common/options/strike_resolver.py`)**: Deduplicate strike lookup/liquidity gates across `RMSService` and `ColumnarSimEngine` with strict zero-fabrication enforcement.
 - **Single Canonical Journal Reader (`common/journals/reader.py`)**: Unify journal folding across `BaseSuperstructure`, `LiveService`, `HistoricalService`, and `runner.py report`.
 - **Eliminate Silent `except Exception: pass` Handlers**: Audit and replace silent passes with rate-limited structured logging and atomic per-component health/drop counters exposed in the Web UI Admin Health panel.
-- **Modular `cli/` Package & Macro Constants**: Split `runner.py` commands into `cli/` submodules shared with Web UI Tasks/Admin, hoist domain magic constants (`300.0` in `scoring_engine.py`, fallback `60.0` brokerage in `live_service.py` / `historical_service.py`, `0.05` tick size) to top-level `UPPER_CASE` module macros or `ConfigManager`.
+- **Modular `cli/` Package & Macro Constants**: Split `runner.py` commands into `cli/` submodules shared with Web UI Tasks/Admin, hoist remaining domain magic constants (`300.0` in `scoring_engine.py`, `0.05` tick size) to top-level `UPPER_CASE` module macros or `ConfigManager` (charge defaults hoisted to [`core/common/charges.py`](file:///Users/yorha/Documents/Trading%20Stuff/core/common/charges.py)).
 
 ---
 

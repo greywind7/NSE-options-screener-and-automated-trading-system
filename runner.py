@@ -776,7 +776,16 @@ def cmd_report(args: argparse.Namespace) -> int:
                         continue
                     mode = rec.get("mode") or data.get("mode", "unknown")
                     track = data.get("track", "unknown")
-                    pnl = float(data.get("realized_pnl") or data.get("pnl") or data.get("net_pnl") or 0.0)
+                    meta = data.get("metadata") if isinstance(data.get("metadata"), dict) else {}
+                    gross_pnl = float(data.get("realized_pnl") or data.get("pnl") or 0.0)
+                    from core.common.charges import resolve_trade_charges
+                    charges = resolve_trade_charges(data)
+                    if data.get("net_pnl") is not None:
+                        pnl = float(data["net_pnl"])
+                    elif meta.get("net_pnl") is not None:
+                        pnl = float(meta["net_pnl"])
+                    else:
+                        pnl = gross_pnl - charges
                     entry_p = float(data.get("entry_price") or 0.0)
                     exit_p = float(data["exit_price"]) if data.get("exit_price") is not None else 0.0
                     pnl_pct = (exit_p - entry_p) / entry_p if entry_p > 0 else 0.0
@@ -1041,7 +1050,7 @@ def main():
         p_sim.add_argument("--min-pole-pct", "--pole-pct", dest="min_pole_pct", type=float, default=None, help="Minimum pole height percentage for flag breakouts (e.g. 0.005, 0.01, 1.0)")
         p_sim.add_argument("--entry-freeze-time", "--freeze-time", dest="entry_freeze_time", default=None, help="Hard entry freeze cutoff time HH:MM IST (default: 15:00)")
         p_sim.add_argument("--eod-squareoff-time", "--eod-time", "--squareoff-time", dest="eod_squareoff_time", default=None, help="EOD auto squareoff cutoff time HH:MM IST (default: 15:15)")
-        p_sim.add_argument("--brokerage-per-order", dest="brokerage_per_order", type=float, default=None, help="Brokerage per order in INR (buy and sell side, default: 30.0)")
+        p_sim.add_argument("--brokerage-per-order", dest="brokerage_per_order", type=float, default=None, help="Brokerage per order in INR (entry/exit base before 0.23%% sell charge & 18%% GST, default: 20.0)")
 
     # Command: post-market (and alias archive)
     for p_name in ("post-market", "archive"):

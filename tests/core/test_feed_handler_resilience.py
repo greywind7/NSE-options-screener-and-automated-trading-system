@@ -299,7 +299,13 @@ class TestConfigPropagationConsistency(unittest.TestCase):
         self.assertEqual(res["paper"]["fast_momentum_ATM"]["start_capital"], 190000.0)
         self.assertEqual(res["paper"]["adaptive_regime_ratchet_ATM"]["start_capital"], 190000.0)
         self.assertEqual(res["paper_delayed"]["adaptive_regime_ratchet_ATM"]["start_capital"], 190000.0)
-        self.assertEqual(res["paper"]["fast_momentum_ATM"]["total_brokerage"], 0.0)
+        # brokerage_per_order=0.0 -> sell charge 0.23% on 130*250 = 74.75 * 1.18 GST = 88.20
+        self.assertAlmostEqual(res["paper"]["fast_momentum_ATM"]["total_brokerage"], 88.20, places=2)
+
+        engine.sell_charge_pct = 0.0
+        engine.gst_pct = 0.0
+        res_zero = engine._run_direct_option_simulation()
+        self.assertEqual(res_zero["paper"]["fast_momentum_ATM"]["total_brokerage"], 0.0)
 
     def test_sim_and_historical_services_respect_config_and_zero_overrides(self):
         """SimulationService and HistoricalService must propagate capital & zero overrides cleanly."""

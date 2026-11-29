@@ -4,6 +4,20 @@ Chronological log of all completed engineering tasks, refactors, fixes, and feat
 
 ---
 
+## 2026-11-29 — Transaction Charges Recalculation (`₹20/order + 0.23% Sell Premium + 18% GST`)
+
+- **Canonical Charges Engine ([`core/common/charges.py`](file:///Users/yorha/Documents/Trading%20Stuff/core/common/charges.py), [`config/execution.json`](file:///Users/yorha/Documents/Trading%20Stuff/config/execution.json), [`config/strategies.json`](file:///Users/yorha/Documents/Trading%20Stuff/config/strategies.json))**:
+  - Replaced legacy flat `₹30.00`/order (`₹60.00` round-trip) assumptions with the canonical regulatory fee structure:
+    - **Closed Round-Trip Charges**: `((20.0 entry + 20.0 exit) + 0.23% * (sell_price * quantity)) * 118% GST`.
+    - **Open Entry-Leg Charges**: `20.0 * 118% GST = ₹23.60`.
+  - Updated `brokerage_per_order = 20.0`, `sell_premium_charge_pct = 0.0023`, and `gst_pct = 0.18` in [`config/execution.json`](file:///Users/yorha/Documents/Trading%20Stuff/config/execution.json) and [`config/strategies.json`](file:///Users/yorha/Documents/Trading%20Stuff/config/strategies.json).
+- **Live, Execution Track, Simulation & Web Propagation ([`common/tracks/base_track.py`](file:///Users/yorha/Documents/Trading%20Stuff/common/tracks/base_track.py), [`common/tracks/factory.py`](file:///Users/yorha/Documents/Trading%20Stuff/common/tracks/factory.py), [`execution/superstructures/live.py`](file:///Users/yorha/Documents/Trading%20Stuff/execution/superstructures/live.py), [`simulation/columnar_sim_engine.py`](file:///Users/yorha/Documents/Trading%20Stuff/simulation/columnar_sim_engine.py), [`web/simulation_service.py`](file:///Users/yorha/Documents/Trading%20Stuff/web/simulation_service.py), [`web/live_service.py`](file:///Users/yorha/Documents/Trading%20Stuff/web/live_service.py), [`web/historical_service.py`](file:///Users/yorha/Documents/Trading%20Stuff/web/historical_service.py), [`web/batch_analytics.py`](file:///Users/yorha/Documents/Trading%20Stuff/web/batch_analytics.py), [`web/sim_disk_cache.py`](file:///Users/yorha/Documents/Trading%20Stuff/web/sim_disk_cache.py), [`runner.py`](file:///Users/yorha/Documents/Trading%20Stuff/runner.py), [`web/static/`](file:///Users/yorha/Documents/Trading%20Stuff/web/static/index.html))**:
+  - Wired canonical charge computation & net P&L calculation across `BaseTrack`, `TrackFactory._instantiate_base_track` (which also now forwards `brokerage_per_order`, `sell_premium_charge_pct`, and `gst_pct`), all 5 exit/fill paths in `LiveSuperstructure`/`GrowwLiveAdapter`, `ColumnarSimEngine` (including `_run_direct_option_simulation`, `_build_results`, and `print_journal`), `SimulationService`, `LiveService`, `HistoricalService`, `BatchAnalytics`, `runner.py cmd_report`, and Web UI defaults.
+  - Bumped `web/sim_disk_cache.py` schema to `cache_schema = 3` (including `sell_premium_charge_pct` and `gst_pct` in hash keys) so prior flat-fee cached entries are invalidated cleanly.
+- **Verification**: Added [`tests/core/test_charges.py`](file:///Users/yorha/Documents/Trading%20Stuff/tests/core/test_charges.py) and updated charge assertions in `test_groww_live.py`, `test_columnar_sim_engine.py`, `test_feed_handler_resilience.py`, and date formatting in `test_sim_disk_cache.py`.
+
+---
+
 ## 2026-11-28 — `FeedHandler` WebSocket Half-Open Socket Hardening & Single-Source Config Audit (`IMPROVEMENTS Part 4 #1`)
 
 - **Half-Open Socket Detection & Market-Hours Watchdog ([`core/feed/feed_handler.py`](file:///Users/yorha/Documents/Trading%20Stuff/core/feed/feed_handler.py), [`config/system.json`](file:///Users/yorha/Documents/Trading%20Stuff/config/system.json))**:

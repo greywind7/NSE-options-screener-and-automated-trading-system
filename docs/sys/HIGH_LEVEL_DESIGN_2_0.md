@@ -197,13 +197,14 @@ Trading Stuff/
 - **Proportional Option Convexity Scaling**: On every entry, `BaseTrack` computes `convexity_scale = clip(reference_premium_pct / prem_pct, min_scale=0.45, max_scale=1.25)` and scales **not only targets and spread-floored stop-losses**, but also `breakeven_trigger_pct`, `trailing_step_pct`, tiered ratchets, `FastMomentum` decay slopes, and stagnation/velocity profit floors so pre-expiry and post-expiry sessions maintain consistent exit geometry.
 - **Composite `origin_track` Determinism**: Every `TradeState` persists `origin_track` and `sub_track_rule` across journals (`recordings/<date>/journal/`). During `--continue` recovery, `CompositeTrack.add_recovered_trade()` strictly validates attribution and quarantines ambiguous legacy records into `quarantined_legacy_trades.jsonl`.
 - **Mode Isolation & Live Groww Guardrails**: Every `(mode, track)` executes in its own child process (`execution/superstructures/`). Live execution uses `GrowwAPI` with resting broker SL orders, automatic replace-before-25 modifications, broker position reconciliation (`reconcile`), and universal disk + ZMQ freeze controls (`runner.py freeze / stop-live`).
+- **Canonical Transaction Charges (`core/common/charges.py`)**: All live, execution-track, simulation, and web reporting flows compute round-trip charges uniformly as `((2 * 20) + 0.23% * (sell_price * qty)) * 1.18` (`₹20` entry + `₹20` exit + `0.23%` sell premium + `18%` GST; `₹23.60` open entry leg).
 
 ---
 
 ## 5. Columnar Backtesting & Fixed-Slot Disk Cache
 
 - **`ColumnarSimEngine` (`simulation/columnar_sim_engine.py`)**: Loads recorded Parquet streams once per worker job and runs an event-driven chronological min-heap interleaving every equity tick, option depth tick, delayed order fill, and 1.0s heartbeat with production scoring/RMS/track code parity.
-- **Append-Only Fixed-Slot Cache (`web/sim_disk_cache.py`)**: Persists both `paper` and `paper_delayed` track outputs under `cache/simulations/<YYYY-MM-DD>.dat` + `<YYYY-MM-DD>.idx.json`, keyed by `(date, mode, track_name, track_config, mode_global_settings, data_fingerprint)` (`cache_schema = 2`).
+- **Append-Only Fixed-Slot Cache (`web/sim_disk_cache.py`)**: Persists both `paper` and `paper_delayed` track outputs under `cache/simulations/<YYYY-MM-DD>.dat` + `<YYYY-MM-DD>.idx.json`, keyed by `(date, mode, track_name, track_config, mode_global_settings, data_fingerprint)` (`cache_schema = 3`).
 - Each slot uses a fixed 256-byte binary header (`HEADER_STRUCT`, CRC32-verified) and fixed `262,144`-byte aligned frames so partial track subsets reuse unchanged tracks from disk, new tracks append cleanly to EOF, and Cold Runs (`cold_run_modes`) overwrite matching slots in-place without shifting neighbors.
 
 ---

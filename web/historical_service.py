@@ -10,6 +10,7 @@ import os
 import time
 from typing import Any, Dict, List, Optional, Set, Tuple
 
+from core.common.charges import resolve_trade_charges
 from core.common.symbol_utils import normalize_instrument_token
 from core.common.time_utils import IST
 
@@ -182,7 +183,7 @@ class HistoricalService:
             exit_p = float(tr["exit_price"]) if tr.get("exit_price") is not None else 0.0
             pnl = float(tr.get("realized_pnl", 0.0))
             ret_pct = (exit_p - entry_p) / entry_p if entry_p > 0 else 0.0
-            fee = float(tr.get("metadata", {}).get("brokerage", 60.0))
+            fee = resolve_trade_charges(tr)
 
             tr_copy["pnl"] = round(pnl, 2)
             tr_copy["return_pct"] = round(ret_pct * 100.0, 2)
@@ -379,7 +380,9 @@ class HistoricalService:
                         "status": "CLOSED" if float(row.get("exit_price", 0.0) or 0.0) > 0 else "OPEN",
                         "exit_reason": row.get("exit_reason", "TARGET_HIT"),
                         "realized_pnl": float(row.get("pnl", 0.0) or row.get("realized_pnl", 0.0) or 0.0),
-                        "metadata": {"brokerage": float(row.get("brokerage", 60.0) or 60.0)},
+                        "metadata": {
+                            **({"brokerage": float(row["brokerage"])} if row.get("brokerage") not in (None, "") else {}),
+                        },
                     }
                     trades.append(tr)
         except Exception:
@@ -398,7 +401,7 @@ class HistoricalService:
             entry_p = float(tr.get("entry_price", 0.0))
             exit_p = float(tr["exit_price"]) if tr.get("exit_price") is not None else 0.0
             realized = float(tr.get("realized_pnl", 0.0))
-            fee = float(tr.get("metadata", {}).get("brokerage", 60.0))
+            fee = resolve_trade_charges(tr)
             gross_pnl += realized
             brokerage += fee
 
@@ -462,7 +465,7 @@ class HistoricalService:
         for tr in closed_sorted:
             x_ts = float(tr["exit_time"])
             pnl = float(tr.get("realized_pnl", 0.0))
-            fee = float(tr.get("metadata", {}).get("brokerage", 60.0))
+            fee = resolve_trade_charges(tr)
             cum_net += (pnl - fee)
             cum_gross += pnl
             curve.append({

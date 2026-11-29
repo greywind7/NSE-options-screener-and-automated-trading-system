@@ -13,6 +13,7 @@ import polars as pl
 import zmq
 import zmq.asyncio
 
+from core.common.charges import resolve_open_trade_charges, resolve_trade_charges
 from core.common.ipc_schemas import unpack_message
 from core.common.symbol_utils import normalize_instrument_token
 from core.common.time_utils import IST, get_market_date_str
@@ -458,7 +459,7 @@ class LiveService:
 
         open_committed = 0.0
         for tr in trades:
-            b_fee = float(tr.get("metadata", {}).get("brokerage", 60.0))
+            meta = tr.get("metadata") if isinstance(tr.get("metadata"), dict) else {}
             if tr.get("status") == "OPEN":
                 open_count += 1
                 tok = tr.get("token", "")
@@ -474,8 +475,12 @@ class LiveService:
                 tr["current_bid"] = current_bid
                 tr["mtm"] = round(unrealized, 2)
                 mtm_pnl += unrealized
-                # Single side brokerage for open
-                brokerage += (b_fee / 2.0)
+                if meta.get("entry_charges") is not None:
+                    brokerage += float(meta["entry_charges"])
+                elif meta.get("brokerage") is not None:
+                    brokerage += float(meta["brokerage"]) / 2.0
+                else:
+                    brokerage += resolve_open_trade_charges(tr)
                 # Premium paid for open position
                 open_committed += (entry_p * qty)
             else:
@@ -484,7 +489,7 @@ class LiveService:
                 exit_p = float(tr["exit_price"]) if tr.get("exit_price") is not None else 0.0
                 realized = float(tr.get("realized_pnl", 0.0))
                 gross_pnl += realized
-                brokerage += b_fee
+                brokerage += resolve_trade_charges(tr)
 
                 ret_pct = (exit_p - entry_p) / entry_p if entry_p > 0 else 0.0
                 if ret_pct > 0.025:
@@ -571,8 +576,20 @@ class LiveService:
 
             tr_copy["pnl"] = round(pnl, 2)
             tr_copy["return_pct"] = round(ret_pct * 100.0, 2)
-            tr_copy["brokerage"] = float(tr.get("metadata", {}).get("brokerage", 60.0))
-            tr_copy["net_pnl"] = round(pnl - tr_copy["brokerage"], 2) if tr.get("status") == "CLOSED" else round(pnl - (tr_copy["brokerage"] / 2.0), 2)
+            meta = tr.get("metadata") if isinstance(tr.get("metadata"), dict) else {}
+            if tr.get("status") == "CLOSED":
+                tr_brok = resolve_trade_charges(tr)
+                tr_copy["brokerage"] = tr_brok
+                tr_copy["net_pnl"] = round(pnl - tr_brok, 2)
+            else:
+                if meta.get("entry_charges") is not None:
+                    open_fee = float(meta["entry_charges"])
+                elif meta.get("brokerage") is not None:
+                    open_fee = float(meta["brokerage"]) / 2.0
+                else:
+                    open_fee = resolve_open_trade_charges(tr)
+                tr_copy["brokerage"] = round(open_fee, 2)
+                tr_copy["net_pnl"] = round(pnl - open_fee, 2)
             formatted_trades.append(tr_copy)
 
         # Build intraday cumulative performance curve
@@ -624,7 +641,7 @@ class LiveService:
         eval_times = sorted(ts_points)
         closed_events = sorted(
             (
-                (float(tr.get("exit_time") or 0.0), float(tr.get("realized_pnl", 0.0)), float(tr.get("metadata", {}).get("brokerage", 60.0)))
+                (float(tr.get("exit_time") or 0.0), float(tr.get("realized_pnl", 0.0)), resolve_trade_charges(tr))
                 for tr in trades
                 if tr.get("status") == "CLOSED"
             ),

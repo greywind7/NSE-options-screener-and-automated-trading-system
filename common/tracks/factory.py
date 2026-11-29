@@ -28,6 +28,11 @@ from common.tracks.volatility_expansion_ratchet import VolatilityExpansionRatche
 from common.tracks.adaptive_regime import AdaptiveRegimeTrack
 from common.tracks.adaptive_regime_ratchet import AdaptiveRegimeRatchetTrack
 from common.tracks.trend_pullback_v2 import TrendPullbackV2Track
+from core.common.charges import (
+    DEFAULT_BROKERAGE_PER_ORDER,
+    DEFAULT_GST_PCT,
+    DEFAULT_SELL_PREMIUM_CHARGE_PCT,
+)
 from core.config.config_loader import get_config_manager
 
 TRACK_CLASS_MAP = {
@@ -241,9 +246,16 @@ def _instantiate_base_track(
         entry_freeze_time=entry_freeze_time,
         eod_squareoff_time=eod_squareoff_time,
     )
-    opt_scale = (track_params or {}).get("option_scaling_cfg")
+    p = track_params or {}
+    opt_scale = p.get("option_scaling_cfg")
     if opt_scale:
         track_inst.option_scaling_cfg = dict(opt_scale)
+    if p.get("brokerage_per_order") is not None:
+        track_inst.brokerage_per_order = float(p["brokerage_per_order"])
+    if p.get("sell_premium_charge_pct") is not None:
+        track_inst.sell_premium_charge_pct = float(p["sell_premium_charge_pct"])
+    if p.get("gst_pct") is not None:
+        track_inst.gst_pct = float(p["gst_pct"])
     return track_inst
 
 
@@ -525,7 +537,7 @@ def create_tracks(
         or "15:15"
     )
 
-    eff_brokerage = 30.0
+    eff_brokerage = DEFAULT_BROKERAGE_PER_ORDER
     for brok_cand in (
         momentum_cfg.get("brokerage_per_order"),
         exec_cfg.get("brokerage_per_order"),
@@ -533,6 +545,26 @@ def create_tracks(
     ):
         if brok_cand is not None:
             eff_brokerage = float(brok_cand)
+            break
+
+    eff_sell_pct = DEFAULT_SELL_PREMIUM_CHARGE_PCT
+    for s_cand in (
+        momentum_cfg.get("sell_premium_charge_pct"),
+        exec_cfg.get("sell_premium_charge_pct"),
+        exec_cfg.get(f"{context.mode}", {}).get("sell_premium_charge_pct"),
+    ):
+        if s_cand is not None:
+            eff_sell_pct = float(s_cand)
+            break
+
+    eff_gst_pct = DEFAULT_GST_PCT
+    for g_cand in (
+        momentum_cfg.get("gst_pct"),
+        exec_cfg.get("gst_pct"),
+        exec_cfg.get(f"{context.mode}", {}).get("gst_pct"),
+    ):
+        if g_cand is not None:
+            eff_gst_pct = float(g_cand)
             break
 
     ctx_risk_mgr = getattr(context, "risk_mgr", None)
@@ -555,6 +587,8 @@ def create_tracks(
                 continue
             p = dict(track_params_dict.get(t_name, {}))
             p.setdefault("brokerage_per_order", eff_brokerage)
+            p.setdefault("sell_premium_charge_pct", eff_sell_pct)
+            p.setdefault("gst_pct", eff_gst_pct)
             p.setdefault("option_scaling_cfg", eff_option_scaling)
             if ctx_capital is not None:
                 p["capital"] = ctx_capital
@@ -581,6 +615,8 @@ def create_tracks(
             modes = entry.get("modes", [])
             base_params = dict(track_params_dict.get(t_name, {}))
             base_params.setdefault("brokerage_per_order", eff_brokerage)
+            base_params.setdefault("sell_premium_charge_pct", eff_sell_pct)
+            base_params.setdefault("gst_pct", eff_gst_pct)
             base_params.setdefault("option_scaling_cfg", eff_option_scaling)
             if "capital" in entry and entry["capital"] is not None:
                 base_params["capital"] = float(entry["capital"])
@@ -631,6 +667,8 @@ def create_tracks(
                     if sub_key in active_filter:
                         p = dict(track_params_dict.get(sub_base, {}))
                         p.setdefault("brokerage_per_order", eff_brokerage)
+                        p.setdefault("sell_premium_charge_pct", eff_sell_pct)
+                        p.setdefault("gst_pct", eff_gst_pct)
                         p.setdefault("option_scaling_cfg", eff_option_scaling)
                         if ctx_capital is not None:
                             p["capital"] = ctx_capital
@@ -662,6 +700,8 @@ def create_tracks(
                     track_params={
                         **p,
                         "brokerage_per_order": p.get("brokerage_per_order", eff_brokerage),
+                        "sell_premium_charge_pct": p.get("sell_premium_charge_pct", eff_sell_pct),
+                        "gst_pct": p.get("gst_pct", eff_gst_pct),
                         "option_scaling_cfg": p.get("option_scaling_cfg", eff_option_scaling),
                     },
                     entry_freeze_time=eff_freeze,

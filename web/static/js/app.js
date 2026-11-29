@@ -373,7 +373,7 @@ window.App = {
       const exitPriceStr = isClosed ? `₹${Number(trade.exit_price || 0).toFixed(2)}` : `₹${Number(trade.current_bid || 0).toFixed(2)} (Bid)`;
       const exitTimeStr = isClosed ? (trade.exit_time_str || "-") : "Active";
       const exitReasonStr = trade.exit_reason || (isClosed ? "Manual / Target" : "Live Holding");
-      const bFee = trade.brokerage !== undefined ? `₹${Number(trade.brokerage).toFixed(2)}` : "₹60.00";
+      const bFee = trade.brokerage !== undefined ? `₹${Number(trade.brokerage).toFixed(2)}` : "-";
       const trackLabel = trade.origin_track && trade.origin_track !== trade.track
         ? `${trade.track || '-'} → ${trade.origin_track}`
         : (trade.origin_track || trade.track || '-');
