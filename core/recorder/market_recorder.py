@@ -120,6 +120,8 @@ class MarketRecorder:
             asks = tick.get("asks") or []
             rec["bids"] = [[float(v) for v in lvl] for lvl in bids if isinstance(lvl, (list, tuple))]
             rec["asks"] = [[float(v) for v in lvl] for lvl in asks if isinstance(lvl, (list, tuple))]
+            for gk in ("oi", "iv", "delta", "theta", "gamma", "vega", "rho"):
+                rec[gk] = float(tick.get(gk) or 0.0)
         return rec
 
     def record_tick(self, tick: Dict[str, Any], topic: Optional[bytes] = None) -> None:
@@ -205,6 +207,13 @@ class MarketRecorder:
             "ask_qty": pl.Int64,
             "bids": pl.List(pl.List(pl.Float64)),
             "asks": pl.List(pl.List(pl.Float64)),
+            "oi": pl.Float64,
+            "iv": pl.Float64,
+            "delta": pl.Float64,
+            "theta": pl.Float64,
+            "gamma": pl.Float64,
+            "vega": pl.Float64,
+            "rho": pl.Float64,
             "exchange_timestamp": pl.Float64,
             "received_timestamp": pl.Float64,
         }
@@ -212,6 +221,14 @@ class MarketRecorder:
         if os.path.exists(filepath) and os.path.getsize(filepath) > 0:
             try:
                 df_existing = pl.read_parquet(filepath)
+                missing_cols = [
+                    pl.lit(0.0).cast(dtype).alias(col)
+                    for col, dtype in depth_schema.items()
+                    if col not in df_existing.columns
+                ]
+                if missing_cols:
+                    df_existing = df_existing.with_columns(missing_cols)
+                df_existing = df_existing.select(list(depth_schema.keys()))
                 df_combined = pl.concat([df_existing, df_new])
                 df_combined.write_parquet(temp_filepath, compression="snappy")
                 os.replace(temp_filepath, filepath)

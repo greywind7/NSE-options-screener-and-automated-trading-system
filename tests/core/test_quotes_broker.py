@@ -203,6 +203,51 @@ class TestQuotesBroker(unittest.TestCase):
         with self.assertRaises(zmq.Again):
             self.stream_sub.recv_multipart()
 
+    def test_ingests_option_depth_event_with_greeks_without_changing_downstream_quotes(self):
+        """QuotesBroker accepts OptionDepthTickEvent with Greeks/OI/IV and keeps downstream payloads unchanged."""
+        from core.common.ipc_schemas import OptionDepthTickEvent, pack_message
+
+        tok = "NSE:INFY26DEC1600CE"
+        self.client.subscribe([tok], client_id="paper")
+        evt = OptionDepthTickEvent(
+            token=tok,
+            symbol="INFY26DEC1600CE",
+            ltp=25.0,
+            volume=1000,
+            bid=24.8,
+            ask=25.2,
+            bid_qty=300,
+            ask_qty=300,
+            exchange_timestamp=1700000050.0,
+            received_timestamp=1700000050.02,
+            bids=[[24.8, 300.0, 1.0]],
+            asks=[[25.2, 300.0, 1.0]],
+            oi=42000.0,
+            iv=16.5,
+            delta=0.48,
+            theta=-10.2,
+            gamma=0.003,
+            vega=3.8,
+            rho=0.09,
+        )
+        msg_dict = unpack_message(pack_message(evt))
+        self.broker.on_tick(msg_dict)
+
+        topic, payload = self.stream_sub.recv_multipart()
+        self.assertEqual(topic, f"QUOTE.{tok}".encode("utf-8"))
+        stream_q = unpack_message(payload)
+        self.assertEqual(
+            set(stream_q.keys()),
+            {"token", "symbol", "ltp", "bid", "ask", "bid_qty", "ask_qty", "bids", "asks", "timestamp"},
+        )
+
+        best_q = self.client.get_quote(tok, best_depth=True)
+        self.assertEqual(
+            set(best_q.keys()),
+            {"token", "symbol", "ltp", "bid", "ask", "bid_qty", "ask_qty", "timestamp"},
+        )
+        self.client.unsubscribe([tok], client_id="paper")
+
 
 if __name__ == "__main__":
     unittest.main()

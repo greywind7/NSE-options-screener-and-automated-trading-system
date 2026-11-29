@@ -131,14 +131,16 @@ class QuotesBroker:
         bids = [[float(v) for v in lvl] for lvl in tick.get("bids", []) if isinstance(lvl, (list, tuple))]
         asks = [[float(v) for v in lvl] for lvl in tick.get("asks", []) if isinstance(lvl, (list, tuple))]
 
+        # Tolerate optional option Greeks/OI/IV fields on incoming TICK.OPT messages while keeping
+        # downstream LVC and QUOTE.* stream payloads strictly to core execution quote fields.
         quote_data = {
             "token": token,
             "symbol": tick.get("symbol", ""),
             "ltp": ltp,
             "bid": bid,
             "ask": ask,
-            "bid_qty": int(tick.get("bid_qty", 0)),
-            "ask_qty": int(tick.get("ask_qty", 0)),
+            "bid_qty": int(tick.get("bid_qty") or 0),
+            "ask_qty": int(tick.get("ask_qty") or 0),
             "bids": bids,
             "asks": asks,
             "timestamp": ts,

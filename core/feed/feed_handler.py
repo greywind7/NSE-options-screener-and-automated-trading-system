@@ -995,6 +995,13 @@ class FeedHandler:
         bids: Optional[List[List[float]]] = None,
         asks: Optional[List[List[float]]] = None,
         conn_id: Optional[int] = None,
+        oi: float = 0.0,
+        iv: float = 0.0,
+        delta: float = 0.0,
+        theta: float = 0.0,
+        gamma: float = 0.0,
+        vega: float = 0.0,
+        rho: float = 0.0,
     ) -> None:
         """Publish a tick event over ZeroMQ to its dedicated IPC socket with full depth arrays."""
         canonical_token = normalize_instrument_token(token)
@@ -1017,6 +1024,13 @@ class FeedHandler:
                 received_timestamp=float(received_ts or time.time()),
                 bids=bids or [],
                 asks=asks or [],
+                oi=float(oi or 0.0),
+                iv=float(iv or 0.0),
+                delta=float(delta or 0.0),
+                theta=float(theta or 0.0),
+                gamma=float(gamma or 0.0),
+                vega=float(vega or 0.0),
+                rho=float(rho or 0.0),
             )
             payload = pack_message(event)
             # 1. Option depth tick -> publish strictly to Options socket (QuotesBroker) under lock
@@ -1222,6 +1236,20 @@ class FeedHandler:
             max_size=10 * 1024 * 1024,
         )
 
+    @staticmethod
+    def _extract_option_greeks(feed_payload: Any) -> Dict[str, float]:
+        """Extract OI, IV, and OptionGreeks fields safely from MarketFullFeed or FirstLevelWithGreeks."""
+        g = getattr(feed_payload, "optionGreeks", None)
+        return {
+            "oi": float(getattr(feed_payload, "oi", 0.0) or 0.0),
+            "iv": float(getattr(feed_payload, "iv", 0.0) or 0.0),
+            "delta": float(getattr(g, "delta", 0.0) or 0.0) if g is not None else 0.0,
+            "theta": float(getattr(g, "theta", 0.0) or 0.0) if g is not None else 0.0,
+            "gamma": float(getattr(g, "gamma", 0.0) or 0.0) if g is not None else 0.0,
+            "vega": float(getattr(g, "vega", 0.0) or 0.0) if g is not None else 0.0,
+            "rho": float(getattr(g, "rho", 0.0) or 0.0) if g is not None else 0.0,
+        }
+
     def _parse_and_publish_ws_message(self, conn_id: int, msg: Any, now_ts: float) -> None:
         """Decode binary Upstox V3 protobuf FeedResponse packet and publish normalized ticks."""
         if not isinstance(msg, bytes):
@@ -1235,7 +1263,8 @@ class FeedHandler:
                 ltp, bid, ask = 0.0, 0.0, 0.0
                 bids, asks = [], []
                 vol = 0
-                is_opt = is_option_contract(canonical_key)
+                greeks = {"oi": 0.0, "iv": 0.0, "delta": 0.0, "theta": 0.0, "gamma": 0.0, "vega": 0.0, "rho": 0.0}
+                is_opt = is_option_contract(canonical_key) or is_option_contract(sym)
                 feed_union = feed.WhichOneof("FeedUnion")
                 if feed_union == "fullFeed":
                     ff = feed.fullFeed
@@ -1244,6 +1273,8 @@ class FeedHandler:
                         m = ff.marketFF
                         ltp = float(m.ltpc.ltp or 0.0)
                         vol = int(m.vtt or (m.marketOHLC.ohlc[0].vol if m.marketOHLC and m.marketOHLC.ohlc else 0))
+                        if is_opt:
+                            greeks = self._extract_option_greeks(m)
                         if m.marketLevel and m.marketLevel.bidAskQuote:
                             for ba in m.marketLevel.bidAskQuote:
                                 bp, bq = float(ba.bidP or 0.0), int(ba.bidQ or 0)
@@ -1261,6 +1292,8 @@ class FeedHandler:
                     fl = feed.firstLevelWithGreeks
                     ltp = float(fl.ltpc.ltp or 0.0)
                     vol = int(fl.vtt or 0)
+                    if is_opt:
+                        greeks = self._extract_option_greeks(fl)
                     if fl.firstDepth:
                         bid = float(fl.firstDepth.bidP or 0.0)
                         ask = float(fl.firstDepth.askP or 0.0)
@@ -1294,6 +1327,7 @@ class FeedHandler:
                         bids=bids,
                         asks=asks,
                         conn_id=conn_id,
+                        **greeks,
                     )
         except Exception as parse_err:
             if (now_ts - self._last_parse_warn_ts) >= 30.0:

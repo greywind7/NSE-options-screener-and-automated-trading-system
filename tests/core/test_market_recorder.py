@@ -190,6 +190,87 @@ class TestMarketRecorder(unittest.TestCase):
         self.assertIn("RELIANCE", lines[0])
         self.assertIn("TICK.EQ", lines[0])
 
+    def test_option_greeks_protobuf_to_recorder_and_legacy_append(self):
+        """FeedHandler protobuf optionGreeks/OI/IV flow to MarketRecorder parquet and append safely onto legacy files."""
+        import tempfile
+        import zmq
+        from unittest.mock import MagicMock, patch
+        from core.common.ipc_schemas import unpack_message
+        from core.feed.feed_handler import FeedHandler
+        from core.feed.proto import MarketDataFeed_pb2 as pb
+
+        with tempfile.TemporaryDirectory() as eq_dir:
+            fh = FeedHandler(
+                mode="mock",
+                feed_equity_ipc="inproc://test_fh_greeks_eq",
+                feed_options_ipc="inproc://test_fh_greeks_opt",
+                ctx=zmq.Context(),
+            )
+            fh.symbol_map["NSE_FO|99999"] = "INFY26DEC1600CE"
+            captured = []
+
+            def capture_send(parts, *args, **kwargs):
+                if len(parts) == 2 and parts[0] == b"TICK.OPT":
+                    captured.append(unpack_message(parts[1]))
+
+            fh.pub_opt = MagicMock()
+            fh.pub_opt.send_multipart.side_effect = capture_send
+
+            resp = pb.FeedResponse()
+            f_entry = resp.feeds["NSE_FO:99999"]
+            m = f_entry.fullFeed.marketFF
+            m.ltpc.ltp = 42.5
+            m.vtt = 12345
+            m.oi = 55000.0
+            m.iv = 18.75
+            m.optionGreeks.delta = 0.54
+            m.optionGreeks.theta = -12.3
+            m.optionGreeks.gamma = 0.0021
+            m.optionGreeks.vega = 4.6
+            m.optionGreeks.rho = 0.12
+            q_lvl = m.marketLevel.bidAskQuote.add()
+            q_lvl.bidP, q_lvl.bidQ = 42.4, 300
+            q_lvl.askP, q_lvl.askQ = 42.6, 600
+
+            fh._parse_and_publish_ws_message(0, resp.SerializeToString(), 1700000100.0)
+            fh.stop()
+
+        self.assertEqual(len(captured), 1)
+        tick = captured[0]
+        self.assertAlmostEqual(tick["oi"], 55000.0)
+        self.assertAlmostEqual(tick["iv"], 18.75)
+        self.assertAlmostEqual(tick["delta"], 0.54)
+        self.assertAlmostEqual(tick["theta"], -12.3)
+        self.assertAlmostEqual(tick["gamma"], 0.0021)
+        self.assertAlmostEqual(tick["vega"], 4.6)
+        self.assertAlmostEqual(tick["rho"], 0.12)
+
+        # Verify append onto pre-existing option_depth.parquet lacking Greek columns preserves rows
+        from core.common.time_utils import get_market_date_str
+        d_str = get_market_date_str(1700000100.0)
+        part_dir = os.path.join(self.test_dir, d_str)
+        os.makedirs(part_dir, exist_ok=True)
+        legacy_path = os.path.join(part_dir, "option_depth.parquet")
+        pl.DataFrame([{
+            "token": "NSE_FO|99999", "symbol": "INFY26DEC1600CE", "ltp": 40.0, "volume": 100,
+            "bid": 39.9, "ask": 40.1, "bid_qty": 300, "ask_qty": 300,
+            "bids": [[39.9, 300.0, 1.0]], "asks": [[40.1, 300.0, 1.0]],
+            "exchange_timestamp": 1700000090.0, "received_timestamp": 1700000090.05,
+        }]).write_parquet(legacy_path)
+
+        self.recorder.record_tick(tick, topic=b"TICK.OPT")
+        out_path = self.recorder.flush_option_depth()
+        df = pl.read_parquet(out_path)
+        self.assertEqual(len(df), 2)
+        self.assertAlmostEqual(df["delta"][0], 0.0)
+        self.assertAlmostEqual(df["delta"][1], 0.54)
+        self.assertAlmostEqual(df["theta"][1], -12.3)
+        self.assertAlmostEqual(df["gamma"][1], 0.0021)
+        self.assertAlmostEqual(df["vega"][1], 4.6)
+        self.assertAlmostEqual(df["rho"][1], 0.12)
+        self.assertAlmostEqual(df["iv"][1], 18.75)
+        self.assertAlmostEqual(df["oi"][1], 55000.0)
+
 
 if __name__ == "__main__":
     unittest.main()

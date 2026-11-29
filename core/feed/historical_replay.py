@@ -99,6 +99,13 @@ class HistoricalReplayIngestor:
                         "ask_qty": ask_qty,
                         "bids": bids,
                         "asks": asks,
+                        "oi": float(row.get("oi") or 0.0),
+                        "iv": float(row.get("iv") or 0.0),
+                        "delta": float(row.get("delta") or 0.0),
+                        "theta": float(row.get("theta") or 0.0),
+                        "gamma": float(row.get("gamma") or 0.0),
+                        "vega": float(row.get("vega") or 0.0),
+                        "rho": float(row.get("rho") or 0.0),
                         "exchange_timestamp": ex_ts,
                         "received_timestamp": rec_ts,
                     }

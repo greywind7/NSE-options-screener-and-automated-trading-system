@@ -64,6 +64,13 @@ class OptionDepth:
     ask: float = 0.0
     ask_qty: int = 0
     ltp: float = 0.0
+    oi: float = 0.0
+    iv: float = 0.0
+    delta: float = 0.0
+    theta: float = 0.0
+    gamma: float = 0.0
+    vega: float = 0.0
+    rho: float = 0.0
     exchange_timestamp: int = 0
     received_timestamp: float = 0.0
     sequence_number: int = 0
