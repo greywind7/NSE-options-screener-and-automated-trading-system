@@ -341,16 +341,16 @@ window.SimResultsPage = {
 
         <div class="srm-arch-card">
           <div class="srm-arch-card-header">
-            <span style="color:var(--accent-amber);">🎯 Fixed Target Archetype</span>
-            <span class="badge ${b.fixed_target?.enabled !== false ? 'badge-win' : 'badge-loss'}">${b.fixed_target?.enabled !== false ? 'ENABLED' : 'DISABLED'}</span>
+            <span style="color:var(--accent-amber);">🚀 Uncapped Runners</span>
+            <span class="badge ${b.trend_pullback_runner?.enabled !== false || b.micro_chandelier_runner?.enabled !== false ? 'badge-win' : 'badge-loss'}">${b.trend_pullback_runner?.enabled !== false || b.micro_chandelier_runner?.enabled !== false ? 'ENABLED' : 'DISABLED'}</span>
           </div>
           <div class="srm-arch-specs">
-            <span>Target: <b>${((b.fixed_target?.target_pct || 0.15) * 100).toFixed(1)}%</b></span>
-            <span>SL: <b>${((b.fixed_target?.sl_pct || 0.05) * 100).toFixed(1)}%</b></span>
-            <span>Fixed Target: <b>₹${b.fixed_target?.fixed_target_inr || 750}</b></span>
-            <span>BE: <b>${((b.fixed_target?.breakeven_trigger_pct || 0.025) * 100).toFixed(1)}%</b></span>
-            <span>Timeout: <b>${b.fixed_target?.timeout_sec || 1800}s</b></span>
-            <span>Strikes: <b>${(b.fixed_target?.modes || ["ITM", "ATM", "OTM"]).join(", ")}</b></span>
+            <span>Target: <b>Uncapped</b></span>
+            <span>SL (Pullback): <b>${((b.trend_pullback_runner?.sl_pct || 0.05) * 100).toFixed(1)}%</b></span>
+            <span>SL (Chandelier): <b>${((b.micro_chandelier_runner?.sl_pct || 0.025) * 100).toFixed(1)}%</b></span>
+            <span>Ratchet Step: <b>+${((b.micro_chandelier_runner?.trailing_step_pct || 0.02) * 100).toFixed(1)}%</b></span>
+            <span>Stale Ratchet Exit: <b>${b.trend_pullback_runner?.ratchet_stale_timeout_sec || 600}s</b></span>
+            <span>OptScaler: <b>ON</b></span>
           </div>
         </div>
       </div>

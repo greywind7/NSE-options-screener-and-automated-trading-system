@@ -232,43 +232,64 @@ class TestNewExecutionTracks(unittest.TestCase):
         self.assertGreaterEqual(track.sl_pct, 0.06)
 
     def test_track_profile_presets_and_factory(self):
-        # 1. v1 profile
+        # 1. v1 profile (fixed_target and composite_shared retired from active defaults)
         v1_names = get_enabled_track_names(track_profile="v1")
         self.assertIn("fast_momentum_ATM", v1_names)
         self.assertIn("trend_pullback_ATM", v1_names)
-        self.assertIn("fixed_target_ATM", v1_names)
+        self.assertIn("trend_pullback_runner_ATM", v1_names)
+        self.assertNotIn("fixed_target_ATM", v1_names)
+        self.assertNotIn("composite_shared_ITM", v1_names)
         self.assertNotIn("structural_convexity_ATM", v1_names)
 
-        # 2. v2 profile (gamma_runner_OTM2 retired)
+        # 2. v2 profile (gamma_runner_OTM2, delta_scalp_ITM2, composite_shared retired; runners added)
         v2_names = get_enabled_track_names(track_profile="v2")
         self.assertIn("structural_convexity_ATM", v2_names)
+        self.assertIn("structural_convexity_runner_ATM", v2_names)
         self.assertIn("opening_thrust_convex_ATM", v2_names)
-        self.assertIn("delta_scalp_ITM2", v2_names)
+        self.assertIn("opening_thrust_convex_runner_ATM", v2_names)
         self.assertIn("micro_chandelier_ITM1", v2_names)
+        self.assertIn("micro_chandelier_runner_ITM1", v2_names)
         self.assertNotIn("gamma_runner_OTM2", v2_names)
+        self.assertNotIn("delta_scalp_ITM2", v2_names)
+        self.assertNotIn("composite_shared_OTM", v2_names)
         self.assertIn("volatility_expansion_ATM", v2_names)
         self.assertIn("volatility_expansion_ratchet_ATM", v2_names)
+        self.assertIn("volatility_expansion_ratchet_runner_ATM", v2_names)
         self.assertIn("adaptive_regime_ATM", v2_names)
         self.assertIn("adaptive_regime_ratchet_ATM", v2_names)
+        self.assertIn("adaptive_regime_ratchet_runner_ATM", v2_names)
         self.assertIn("trend_pullback_v2_ITM1", v2_names)
+        self.assertIn("trend_pullback_v2_runner_ITM1", v2_names)
         self.assertNotIn("fast_momentum_ATM", v2_names)
 
-        # 3. default profile (both v1 and active v2, without gamma_runner_OTM2)
+        # 3. default profile (v1 + v2 runners enabled; retired tracks excluded from default run set)
         def_names = get_enabled_track_names(track_profile="default")
         self.assertIn("fast_momentum_ATM", def_names)
-        self.assertIn("structural_convexity_ATM", def_names)
+        self.assertIn("trend_pullback_runner_ATM", def_names)
+        self.assertIn("micro_chandelier_runner_ITM1", def_names)
         self.assertIn("volatility_expansion_ratchet_ATM", def_names)
         self.assertIn("adaptive_regime_ratchet_ATM", def_names)
         self.assertNotIn("gamma_runner_OTM2", def_names)
+        self.assertNotIn("fixed_target_ATM", def_names)
+        self.assertNotIn("delta_scalp_ITM2", def_names)
+        self.assertNotIn("composite_shared_ITM", def_names)
+
+        # Retired archetypes remain instantiable via explicit track_filter for experimentation
+        exp_tracks = create_tracks(context=self.context, track_filter=["fixed_target_ATM", "delta_scalp_ITM2"])
+        self.assertIn("fixed_target_ATM", exp_tracks)
+        self.assertIsInstance(exp_tracks["delta_scalp_ITM2"], DeltaScalpTrack)
 
         # 4. Instantiate v2 tracks via create_tracks
         tracks_v2 = create_tracks(context=self.context, track_profile="v2")
-        self.assertEqual(len(tracks_v2), 9)
+        self.assertEqual(len(tracks_v2), 14)
         self.assertIsInstance(tracks_v2["structural_convexity_ATM"], StructuralConvexityTrack)
-        self.assertIsInstance(tracks_v2["delta_scalp_ITM2"], DeltaScalpTrack)
+        self.assertIsInstance(tracks_v2["structural_convexity_runner_ATM"], StructuralConvexityTrack)
+        self.assertIsInstance(tracks_v2["micro_chandelier_runner_ITM1"], MicroChandelierTrack)
         self.assertIsInstance(tracks_v2["volatility_expansion_ratchet_ATM"], VolatilityExpansionRatchetTrack)
         self.assertIsInstance(tracks_v2["adaptive_regime_ratchet_ATM"], AdaptiveRegimeRatchetTrack)
         self.assertTrue(tracks_v2["structural_convexity_ATM"].option_scaling_cfg.get("enabled"))
+        self.assertTrue(tracks_v2["micro_chandelier_runner_ITM1"].disable_target)
+        self.assertEqual(tracks_v2["micro_chandelier_runner_ITM1"].ratchet_stale_timeout_sec, 600.0)
 
     def test_volatility_expansion_ratchet_progression(self):
         track = VolatilityExpansionRatchetTrack(context=self.context)
@@ -394,6 +415,116 @@ class TestNewExecutionTracks(unittest.TestCase):
         self.assertLess(t_fm.target_price, orig_target)
         # 2 extra minutes at 0.5%/min -> 7.5% - 1.0% = +6.5% (47.925)
         self.assertAlmostEqual(t_fm.target_price, 45.0 * 1.065, places=3)
+
+    def test_all_runner_tracks_disable_target_and_survive_large_spikes(self):
+        """All 7 ratcheting runner variants have uncapped targets (target_price=0) and survive large gains."""
+        runner_names = [
+            "trend_pullback_runner_ATM",
+            "structural_convexity_runner_ATM",
+            "opening_thrust_convex_runner_ATM",
+            "micro_chandelier_runner_ITM1",
+            "volatility_expansion_ratchet_runner_ATM",
+            "adaptive_regime_ratchet_runner_ATM",
+            "trend_pullback_v2_runner_ITM1",
+        ]
+        tracks = create_tracks(context=self.context, track_filter=runner_names)
+        self.assertEqual(set(tracks.keys()), set(runner_names))
+
+        dt_open = datetime(2026, 11, 20, 9, 30, 0, tzinfo=IST)
+        for name, track in tracks.items():
+            self.assertTrue(track.disable_target, f"{name} must set disable_target=True")
+            self.assertEqual(track.ratchet_stale_timeout_sec, 600.0, f"{name} must use 600s ratchet stale timer")
+            opp = _make_dummy_opp(timestamp=dt_open.timestamp(), symbol=f"SYM_{name}")
+            trade = track.on_opportunity(opp)
+            self.assertIsNotNone(trade, f"{name} failed to enter trade")
+            self.assertEqual(trade.target_price, 0.0, f"{name} should have uncapped target_price == 0.0")
+
+            # Push bid up +120%: runner must ratchet SL upward and NEVER exit on TARGET_HIT
+            spike_px = trade.entry_price * 2.20
+            track.on_tick(trade.token, ltp=spike_px, bid=spike_px, ask=spike_px + 0.1, ts=trade.entry_time + 30.0)
+            self.assertEqual(trade.status, "OPEN", f"{name} exited early on +{120}% spike: {trade.exit_reason}")
+            self.assertGreater(trade.stop_loss, trade.entry_price, f"{name} failed to ratchet SL on +120% move")
+
+    def test_micro_chandelier_runner_continuous_ratchet_and_optscaler(self):
+        """MicroChandelierRunner ratchets continuously above +9% and scales all steps via optscaler."""
+        mc_runner = create_tracks(context=self.context, track_filter=["micro_chandelier_runner_ITM1"])["micro_chandelier_runner_ITM1"]
+        # High premium (ITM1=60.0 -> scale = 20/60 = 0.3333 -> clamped at min_scale=0.50)
+        high_opp = ActionableOpportunity(
+            opp_id="OPP_HIGH_PREM",
+            alert_id="ALT_HIGH_PREM",
+            symbol="INFY",
+            direction="BULL",
+            archetype="FLAG_BULL_BREAKOUT",
+            trigger_price=1500.0,
+            timestamp=datetime(2026, 11, 20, 10, 0, 0, tzinfo=IST).timestamp(),
+            flag_high=1510.0,
+            flag_low=1490.0,
+            pole_high=1510.0,
+            pole_low=1485.0,
+            strikes={
+                "ITM1": {"token": "INFY_ITM1", "strike": 1480.0, "ask": 60.0, "bid": 59.9, "lot_size": 300},
+            },
+        )
+        trade = mc_runner.on_opportunity(high_opp)
+        self.assertIsNotNone(trade)
+        self.assertEqual(trade.target_price, 0.0)
+        scale = mc_runner.option_scaling_cfg["min_scale"]       # 0.45 (clamped from 20/60=0.333)
+        sl_scale = mc_runner.option_scaling_cfg["sl_min_scale"] # 0.75
+        # Initial SL scaled by sl_min_scale (0.05 * 0.75 = 3.75% > 3.5% floor -> 57.75)
+        self.assertAlmostEqual(trade.stop_loss, 60.0 * (1.0 - max(0.035, mc_runner.sl_pct * sl_scale)), places=2)
+
+        # Level 1 BE trigger scaled: 3.0% * 0.45 = +1.35% (60.81) -> moves SL to entry 60.0
+        mc_runner.on_tick("INFY_ITM1", ltp=60.95, bid=60.95, ask=61.05, ts=trade.entry_time + 15.0)
+        self.assertEqual(trade.ratchet_level, 1)
+        self.assertAlmostEqual(trade.stop_loss, 60.0, places=2)
+
+        # +6.6% (63.96) crosses scaled +13.0% (5.85%) threshold -> continuous ratchet Level 6 (+11% * 0.45 = +4.95% -> 62.97)
+        mc_runner.on_tick("INFY_ITM1", ltp=63.96, bid=63.96, ask=64.06, ts=trade.entry_time + 45.0)
+        self.assertEqual(trade.ratchet_level, 6)
+        self.assertAlmostEqual(trade.stop_loss, 60.0 * (1.0 + 0.11 * scale), places=2)
+        self.assertEqual(trade.status, "OPEN")
+
+    def test_runner_600s_stale_ratchet_timer_reset_and_exit(self):
+        """600s since last ratchet timer resets on upward ratchet and exits cleanly on tick or heartbeat."""
+        tracks = create_tracks(
+            context=self.context,
+            track_filter=["trend_pullback_runner_ATM", "micro_chandelier_runner_ITM1"],
+        )
+
+        # 1. Tick-driven reset + stale exit after last upward ratchet (trend_pullback_runner_ATM)
+        tp_runner = tracks["trend_pullback_runner_ATM"]
+        trade1 = tp_runner.on_opportunity(_make_dummy_opp(symbol="TCS"))
+        self.assertEqual(trade1.metadata["last_ratchet_ts"], trade1.entry_time)
+
+        # At t=+400s, +5% gain (21.00) ratchets SL upward and resets timer to +400s
+        tp_runner.on_tick(trade1.token, ltp=21.0, bid=21.0, ask=21.1, ts=trade1.entry_time + 400.0)
+        self.assertGreaterEqual(trade1.ratchet_level, 1)
+        self.assertAlmostEqual(trade1.metadata["last_ratchet_ts"], trade1.entry_time + 400.0)
+
+        # At t=+700s (>600s total elapsed, only 300s since last ratchet), trade stays OPEN!
+        tp_runner.on_tick(trade1.token, ltp=20.8, bid=20.8, ask=20.9, ts=trade1.entry_time + 700.0)
+        self.assertEqual(trade1.status, "OPEN")
+
+        # At t=+1000s (600s since last ratchet at +400s), exits via RATCHET_STALE_TIMEOUT
+        tp_runner.on_tick(trade1.token, ltp=20.8, bid=20.8, ask=20.9, ts=trade1.entry_time + 1000.0)
+        self.assertEqual(trade1.status, "CLOSED")
+        self.assertEqual(trade1.exit_reason, "RATCHET_STALE_TIMEOUT")
+
+        # 2. Heartbeat-driven exit after 600s without ticks (micro_chandelier_runner_ITM1)
+        mc_runner = tracks["micro_chandelier_runner_ITM1"]
+        trade2 = mc_runner.on_opportunity(_make_dummy_opp(symbol="RELIANCE"))
+        mc_runner.on_tick(trade2.token, ltp=36.10, bid=36.10, ask=36.20, ts=trade2.entry_time + 120.0)
+        self.assertGreaterEqual(trade2.ratchet_level, 1)
+        last_r_ts = trade2.metadata["last_ratchet_ts"]
+
+        # 599s after last ratchet -> still open
+        mc_runner.on_heartbeat(last_r_ts + 599.0)
+        self.assertEqual(trade2.status, "OPEN")
+
+        # 600s after last ratchet -> closes via RATCHET_STALE_TIMEOUT
+        mc_runner.on_heartbeat(last_r_ts + 600.0)
+        self.assertEqual(trade2.status, "CLOSED")
+        self.assertEqual(trade2.exit_reason, "RATCHET_STALE_TIMEOUT")
 
 
 if __name__ == "__main__":

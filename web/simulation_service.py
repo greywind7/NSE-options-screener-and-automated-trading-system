@@ -1145,7 +1145,7 @@ class SimulationService:
                     "modes": [mode],
                 })
                 custom_p = dict(track_params_dict.get(arch, {}))
-                for k in ["target_pct", "sl_pct", "trailing_step_pct", "timeout_sec", "fixed_target_inr"]:
+                for k in ["target_pct", "sl_pct", "sl_floor_pct", "trailing_step_pct", "timeout_sec", "fixed_target_inr", "breakeven_trigger_pct", "target_decay_sec", "decay_floor_pct", "stagnation_timeout_sec", "deceleration_timeout_sec", "midday_timeout_sec", "midday_breakeven_pct", "midday_trailing_step_pct", "ratchet_stale_timeout_sec", "profit_trail_threshold_pct", "profit_trail_ratio"]:
                     if k in c and c[k] is not None:
                         custom_p[k] = float(c[k])
                 track_params_dict[c_name] = custom_p

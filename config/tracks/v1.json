@@ -1,7 +1,7 @@
 {
   "name": "v1",
-  "display_name": "v1 Tracks (Legacy Baseline)",
-  "description": "Baseline v1 execution tracks (Fast Momentum, Trend Pullback, Fixed Target, Composites)",
+  "display_name": "v1 Tracks (Momentum & Pullback)",
+  "description": "Active v1 execution tracks (Fast Momentum, Trend Pullback, and Trend Pullback Runner; fixed_target and composites retired from default active set)",
   "enabled_tracks": [
     {
       "type": "base",
@@ -23,77 +23,11 @@
     },
     {
       "type": "base",
-      "name": "fixed_target",
+      "name": "trend_pullback_runner",
       "modes": [
         "ITM",
         "ATM",
         "OTM"
-      ]
-    },
-    {
-      "type": "composite",
-      "name": "composite_shared_ITM",
-      "shared_pool": true,
-      "composition": [
-        {
-          "fast_momentum": [
-            "ITM"
-          ]
-        },
-        {
-          "trend_pullback": [
-            "ITM"
-          ]
-        },
-        {
-          "fixed_target": [
-            "ITM"
-          ]
-        }
-      ]
-    },
-    {
-      "type": "composite",
-      "name": "composite_shared_ATM",
-      "shared_pool": true,
-      "composition": [
-        {
-          "fast_momentum": [
-            "ATM"
-          ]
-        },
-        {
-          "trend_pullback": [
-            "ATM"
-          ]
-        },
-        {
-          "fixed_target": [
-            "ATM"
-          ]
-        }
-      ]
-    },
-    {
-      "type": "composite",
-      "name": "composite_shared_OTM",
-      "shared_pool": true,
-      "composition": [
-        {
-          "fast_momentum": [
-            "OTM"
-          ]
-        },
-        {
-          "trend_pullback": [
-            "OTM"
-          ]
-        },
-        {
-          "fixed_target": [
-            "OTM"
-          ]
-        }
       ]
     }
   ],
@@ -114,6 +48,13 @@
       "trailing_step_pct": 0.01,
       "timeout_sec": 3600.0,
       "breakeven_trigger_pct": 0.025,
+      "capital": 250000.0
+    },
+    "trend_pullback_runner": {
+      "sl_pct": 0.05,
+      "trailing_step_pct": 0.01,
+      "breakeven_trigger_pct": 0.025,
+      "ratchet_stale_timeout_sec": 600.0,
       "capital": 250000.0
     },
     "fixed_target": {

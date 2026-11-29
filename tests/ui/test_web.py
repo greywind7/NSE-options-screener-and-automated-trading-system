@@ -205,7 +205,11 @@ class TestWebServices(unittest.TestCase):
         self.assertIn("base_tracks", cfg)
         self.assertIn("fast_momentum", cfg["base_tracks"])
         self.assertIn("trend_pullback", cfg["base_tracks"])
-        self.assertIn("fixed_target", cfg["base_tracks"])
+        self.assertIn("trend_pullback_runner", cfg["base_tracks"])
+        self.assertIn("micro_chandelier_runner", cfg["base_tracks"])
+        self.assertNotIn("fixed_target", cfg["base_tracks"])
+        self.assertNotIn("delta_scalp", cfg["base_tracks"])
+        self.assertEqual(len(cfg["composite_tracks"]), 0)
 
         # Test custom track payload builder
         params = {

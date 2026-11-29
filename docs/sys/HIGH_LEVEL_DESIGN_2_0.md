@@ -99,9 +99,9 @@ Trading Stuff/
 │   ├── execution.json                    # paper, paper_delayed, sim, live (Groww) parameters & freeze times
 │   ├── strategies.json                   # Scoring Engine 3.0 (E10_W3_CAP3), option_convexity_scaling, risk gates
 │   └── tracks/
-│       ├── default.json                  # Active 21-track ensemble (12 v1 + 9 v2 tracks)
-│       ├── v1.json                       # 12 baseline tracks (9 base + 3 composite_shared_*)
-│       └── v2.json                       # 9 active multi-regime v2 tracks (including 2 ratcheted tracks)
+│       ├── default.json                  # Active 23-track ensemble (9 v1 + 14 v2 tracks incl. 7 *_runner twins)
+│       ├── v1.json                       # 9 active v1 tracks (fast_momentum, trend_pullback, trend_pullback_runner)
+│       └── v2.json                       # 14 active multi-regime v2 tracks (incl. 6 *_runner uncapped tracks)
 ├── core/
 │   ├── auth/                             # Upstox OAuth & Groww TOTP token generators
 │   ├── candles/                          # CandleManager & SHM layout/lifecycle signaling (shm_layout.py)
@@ -191,9 +191,11 @@ Trading Stuff/
 
 ### 4.2 Execution Tracks, Composite Determinism & Convexity Scaling
 - Full catalog lives in [`EXECUTION_TRACKS.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/sys/EXECUTION_TRACKS.md).
-- **21 Active Default Tracks** (`config/tracks/default.json`):
-  - **v1 (`12` tracks)**: `fast_momentum_{ITM,ATM,OTM}`, `trend_pullback_{ITM,ATM,OTM}`, `fixed_target_{ITM,ATM,OTM}`, and `composite_shared_{ITM,ATM,OTM}`.
-  - **v2 (`9` tracks)**: `structural_convexity_ATM`, `opening_thrust_convex_ATM`, `delta_scalp_ITM2`, `micro_chandelier_ITM1`, `volatility_expansion_ATM`, `volatility_expansion_ratchet_ATM` (progressive stepped trail), `adaptive_regime_ATM`, `adaptive_regime_ratchet_ATM` (per-phase stepped trail), and `trend_pullback_v2_ITM1` (`gamma_runner_OTM2` retired from default presets).
+- **23 Active Default Tracks** (`config/tracks/default.json`):
+  - **v1 (`9` tracks)**: `fast_momentum_{ITM,ATM,OTM}`, `trend_pullback_{ITM,ATM,OTM}`, and `trend_pullback_runner_{ITM,ATM,OTM}` (uncapped runner).
+  - **v2 (`14` tracks)**: `structural_convexity_ATM` (+ `_runner`), `opening_thrust_convex_ATM` (+ `_runner`), `micro_chandelier_ITM1` (+ `_runner`), `volatility_expansion_ATM`, `volatility_expansion_ratchet_ATM` (+ `_runner`), `adaptive_regime_ATM`, `adaptive_regime_ratchet_ATM` (+ `_runner`), and `trend_pullback_v2_ITM1` (+ `_runner`).
+  - **Uncapped Ratchet Runners & 600s Stale-Ratchet Timer**: All `7` ratcheting tracks have `*_runner` twins (`disable_target=True`, `target_price=0.0`, `ratchet_stale_timeout_sec=600.0` -> `RATCHET_STALE_TIMEOUT`, continuous convexity-scaled `+2%` steps above `+3%` on `micro_chandelier_runner`) to keep capital in strong winners and curb high-churn fee drag.
+  - **Retired From Defaults (Preserved for Experiments)**: `gamma_runner_OTM2` (`2026-11-26`), `fixed_target_{ITM,ATM,OTM}`, `delta_scalp_ITM2`, and `composite_shared_{ITM,ATM,OTM}` (`2026-11-29`, retired due to high-churn fee erosion / 2-archetype composite redundancy; still instantiable via explicit `track_filter` or custom `strategy_cfg`).
 - **Proportional Option Convexity Scaling**: On every entry, `BaseTrack` computes `convexity_scale = clip(reference_premium_pct / prem_pct, min_scale=0.45, max_scale=1.25)` and scales **not only targets and spread-floored stop-losses**, but also `breakeven_trigger_pct`, `trailing_step_pct`, tiered ratchets, `FastMomentum` decay slopes, and stagnation/velocity profit floors so pre-expiry and post-expiry sessions maintain consistent exit geometry.
 - **Composite `origin_track` Determinism**: Every `TradeState` persists `origin_track` and `sub_track_rule` across journals (`recordings/<date>/journal/`). During `--continue` recovery, `CompositeTrack.add_recovered_trade()` strictly validates attribution and quarantines ambiguous legacy records into `quarantined_legacy_trades.jsonl`.
 - **Mode Isolation & Live Groww Guardrails**: Every `(mode, track)` executes in its own child process (`execution/superstructures/`). Live execution uses `GrowwAPI` with resting broker SL orders, automatic replace-before-25 modifications, broker position reconciliation (`reconcile`), and universal disk + ZMQ freeze controls (`runner.py freeze / stop-live`).

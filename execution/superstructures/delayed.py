@@ -6,6 +6,9 @@ executing delayed fills with zero OS sleep threads.
 import heapq
 import random
 import time
+
+# Dedicated OS-entropy RNG so delayed release timestamps remain unseeded across runs
+_DELAY_RNG = random.SystemRandom()
 from typing import Any, Dict, List, Optional, Tuple
 import zmq
 
@@ -35,6 +38,7 @@ class DelayedSuperstructure(BaseSuperstructure):
         ctx: Optional[zmq.Context] = None,
         continue_state: bool = False,
         starting_capital: Optional[float] = None,
+        strategy_cfg: Optional[Dict[str, Any]] = None,
     ):
         super().__init__(
             mode="paper_delayed",
@@ -48,6 +52,7 @@ class DelayedSuperstructure(BaseSuperstructure):
             ctx=ctx,
             continue_state=continue_state,
             starting_capital=starting_capital,
+            strategy_cfg=strategy_cfg,
         )
         delayed_cfg = self._cfg.get_execution_mode_config("paper_delayed")
         if delay_sec is not None:
@@ -66,7 +71,11 @@ class DelayedSuperstructure(BaseSuperstructure):
         if getattr(self, "_pending_delayed_recovery", None):
             now_ts = time.time()
             for trade in self._pending_delayed_recovery:
-                delay_s = random.uniform(self.min_delay_ms, self.max_delay_ms) / 1000.0
+                delay_s = (
+                    _DELAY_RNG.uniform(self.min_delay_ms, self.max_delay_ms) / 1000.0
+                    if self.max_delay_ms > self.min_delay_ms
+                    else self.min_delay_ms / 1000.0
+                )
                 release_ts = max(now_ts, float(trade.entry_time or now_ts) + delay_s)
                 req = OrderRequest(
                     order_id=f"ORD_{trade.trade_id}",
@@ -86,7 +95,11 @@ class DelayedSuperstructure(BaseSuperstructure):
 
     def submit_order(self, request: OrderRequest) -> None:
         """Enqueue order for release after random delay between min_delay_ms and max_delay_ms."""
-        delay_sec = random.uniform(self.min_delay_ms, self.max_delay_ms) / 1000.0
+        delay_sec = (
+            _DELAY_RNG.uniform(self.min_delay_ms, self.max_delay_ms) / 1000.0
+            if self.max_delay_ms > self.min_delay_ms
+            else self.min_delay_ms / 1000.0
+        )
         release_ts = (request.timestamp or time.time()) + delay_sec
         self._order_counter += 1
         heapq.heappush(self._queue, (release_ts, self._order_counter, request))

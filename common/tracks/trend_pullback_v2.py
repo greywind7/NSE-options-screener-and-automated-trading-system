@@ -65,8 +65,8 @@ class TrendPullbackV2Track(BaseTrack):
 
         peak_profit_pct = (trade.highest_price - trade.entry_price) / trade.entry_price
 
-        # 1. Target Hit (+25% scaled)
-        if bid >= trade.target_price:
+        # 1. Target Hit (+25% scaled, when enabled)
+        if trade.target_price and trade.target_price > 0.0 and bid >= trade.target_price:
             return "TARGET_HIT"
 
         # 2. Stop Loss Hit
@@ -87,8 +87,8 @@ class TrendPullbackV2Track(BaseTrack):
             trade.metadata["breakeven_triggered"] = True
             trade.ratchet_level = max(trade.ratchet_level, 2 if excess > eff_activation else 1)
 
-        # 4. Timeout (60 minutes)
-        if elapsed >= self.timeout_sec:
+        # 4. Timeout (when > 0)
+        if self.timeout_sec > 0.0 and elapsed >= self.timeout_sec:
             return "TIMEOUT"
 
         return None

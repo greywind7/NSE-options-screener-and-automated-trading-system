@@ -361,8 +361,22 @@ class TestSuperstructures20(unittest.TestCase):
             f.write(json.dumps(closed_evt) + "\n")
             f.write(json.dumps(open_evt) + "\n")
 
+        comp_cfg = {
+            "strategies": {
+                "momentum": {
+                    "enabled_tracks": [
+                        {"enabled": True, "type": "composite", "name": "composite_shared_ITM", "shared_pool": True, "composition": [{"fast_momentum": ["ITM"]}, {"trend_pullback": ["ITM"]}]},
+                    ],
+                    "tracks": {
+                        "fast_momentum": {"target_pct": 0.10, "sl_pct": 0.05},
+                        "trend_pullback": {"target_pct": 0.25, "sl_pct": 0.05},
+                    },
+                }
+            }
+        }
         paper_comp = PaperSuperstructure(
             track_names=["composite_shared_ITM"],
+            strategy_cfg=comp_cfg,
             rms_ipc="inproc://dummy_rms_comp",
             feed_ipc="inproc://dummy_feed_comp",
             hb_ipc="inproc://dummy_hb_comp",

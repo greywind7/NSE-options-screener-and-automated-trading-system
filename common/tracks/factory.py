@@ -43,15 +43,54 @@ TRACK_CLASS_MAP = {
     "composite": CompositeTrack,
     # v2 multi-regime tracks
     "structural_convexity": StructuralConvexityTrack,
+    "structural_convexity_runner": StructuralConvexityTrack,
     "opening_thrust_convex": OpeningThrustConvexityTrack,
+    "opening_thrust_convex_runner": OpeningThrustConvexityTrack,
     "delta_scalp": DeltaScalpTrack,
     "micro_chandelier": MicroChandelierTrack,
+    "micro_chandelier_runner": MicroChandelierTrack,
     "gamma_runner": GammaRunnerTrack,
     "volatility_expansion": VolatilityExpansionTrack,
     "volatility_expansion_ratchet": VolatilityExpansionRatchetTrack,
+    "volatility_expansion_ratchet_runner": VolatilityExpansionRatchetTrack,
     "adaptive_regime": AdaptiveRegimeTrack,
     "adaptive_regime_ratchet": AdaptiveRegimeRatchetTrack,
+    "adaptive_regime_ratchet_runner": AdaptiveRegimeRatchetTrack,
+    "trend_pullback_runner": TrendPullbackTrack,
     "trend_pullback_v2": TrendPullbackV2Track,
+    "trend_pullback_v2_runner": TrendPullbackV2Track,
+}
+
+# Uncapped runner variants: target disabled (keeps running until SL hit or 600s since last ratchet)
+RUNNER_PARENT_SPECS: Dict[str, Dict[str, Any]] = {
+    "trend_pullback_runner": {
+        "parent_type": "trend_pullback",
+        "defaults": {"target_pct": 0.0, "timeout_sec": 0.0, "disable_target": True, "ratchet_stale_timeout_sec": 600.0},
+    },
+    "structural_convexity_runner": {
+        "parent_type": "structural_convexity",
+        "defaults": {"target_pct": 0.0, "disable_target": True, "ratchet_stale_timeout_sec": 600.0},
+    },
+    "opening_thrust_convex_runner": {
+        "parent_type": "opening_thrust_convex",
+        "defaults": {"target_pct": 0.0, "disable_target": True, "ratchet_stale_timeout_sec": 600.0},
+    },
+    "micro_chandelier_runner": {
+        "parent_type": "micro_chandelier",
+        "defaults": {"target_pct": 0.0, "trailing_step_pct": 0.02, "disable_target": True, "ratchet_stale_timeout_sec": 600.0},
+    },
+    "volatility_expansion_ratchet_runner": {
+        "parent_type": "volatility_expansion_ratchet",
+        "defaults": {"target_pct": 0.0, "disable_target": True, "ratchet_stale_timeout_sec": 600.0},
+    },
+    "adaptive_regime_ratchet_runner": {
+        "parent_type": "adaptive_regime_ratchet",
+        "defaults": {"target_pct": 0.0, "disable_target": True, "ratchet_stale_timeout_sec": 600.0},
+    },
+    "trend_pullback_v2_runner": {
+        "parent_type": "trend_pullback_v2",
+        "defaults": {"target_pct": 0.0, "timeout_sec": 0.0, "disable_target": True, "ratchet_stale_timeout_sec": 600.0},
+    },
 }
 
 
@@ -156,7 +195,7 @@ def get_enabled_track_names(
         t_dict = momentum_cfg.get("tracks", {})
         if t_dict:
             return list(t_dict.keys())
-        return ["fast_momentum", "trend_pullback", "fixed_target", "composite"]
+        return ["fast_momentum", "trend_pullback", "trend_pullback_runner"]
 
     names: List[str] = []
     for entry in spec:
@@ -236,26 +275,44 @@ def _instantiate_base_track(
     entry_freeze_time: Optional[str] = None,
     eod_squareoff_time: Optional[str] = None,
 ) -> BaseTrack:
+    raw_p = dict(track_params or {})
+    runner_spec = RUNNER_PARENT_SPECS.get(base_type)
+    eff_base_type = base_type
+    if runner_spec:
+        eff_base_type = str(runner_spec["parent_type"])
+        merged_p = dict(runner_spec.get("defaults") or {})
+        merged_p.update(raw_p)
+        # Runner variants always run uncapped until SL or stale-ratchet timer
+        merged_p["target_pct"] = 0.0
+        merged_p["disable_target"] = True
+        merged_p.setdefault("ratchet_stale_timeout_sec", 600.0)
+        raw_p = merged_p
+
     track_inst = _build_base_track_instance(
-        base_type=base_type,
+        base_type=eff_base_type,
         track_name=track_name,
         context=context,
         preferred_mode=preferred_mode,
         parent_track=parent_track,
-        track_params=track_params,
+        track_params=raw_p,
         entry_freeze_time=entry_freeze_time,
         eod_squareoff_time=eod_squareoff_time,
     )
-    p = track_params or {}
-    opt_scale = p.get("option_scaling_cfg")
+    opt_scale = raw_p.get("option_scaling_cfg")
     if opt_scale:
         track_inst.option_scaling_cfg = dict(opt_scale)
-    if p.get("brokerage_per_order") is not None:
-        track_inst.brokerage_per_order = float(p["brokerage_per_order"])
-    if p.get("sell_premium_charge_pct") is not None:
-        track_inst.sell_premium_charge_pct = float(p["sell_premium_charge_pct"])
-    if p.get("gst_pct") is not None:
-        track_inst.gst_pct = float(p["gst_pct"])
+    if raw_p.get("brokerage_per_order") is not None:
+        track_inst.brokerage_per_order = float(raw_p["brokerage_per_order"])
+    if raw_p.get("sell_premium_charge_pct") is not None:
+        track_inst.sell_premium_charge_pct = float(raw_p["sell_premium_charge_pct"])
+    if raw_p.get("gst_pct") is not None:
+        track_inst.gst_pct = float(raw_p["gst_pct"])
+    if raw_p.get("disable_target") is not None:
+        track_inst.disable_target = bool(raw_p["disable_target"])
+    elif float(raw_p.get("target_pct", 1.0) or 0.0) <= 0.0:
+        track_inst.disable_target = True
+    if raw_p.get("ratchet_stale_timeout_sec") is not None:
+        track_inst.ratchet_stale_timeout_sec = float(raw_p["ratchet_stale_timeout_sec"])
     return track_inst
 
 
@@ -381,6 +438,7 @@ def _build_base_track_instance(
             target_pct=float(p.get("target_pct", 0.10)),
             sl_pct=float(p.get("sl_pct", 0.05)),
             stagnation_timeout_sec=float(p.get("stagnation_timeout_sec", 300.0)),
+            trailing_step_pct=float(p.get("trailing_step_pct", 0.02)),
             preferred_mode=preferred_mode or "ITM1",
             parent_track=parent_track,
             allocated_capital=cap,
@@ -728,5 +786,35 @@ def create_tracks(
                 total_capital=total_cap,
             )
             tracks[t_name] = composite_inst
+
+    # Allow explicit track_filter requests for retired/experimental registered tracks (e.g. fixed_target_ATM)
+    if active_filter:
+        for req_name in sorted(active_filter):
+            if req_name in tracks:
+                continue
+            cand_base = req_name
+            cand_mode: Optional[str] = None
+            for suffix in ("ITM2", "ITM1", "OTM2", "OTM1", "ITM", "ATM", "OTM"):
+                if req_name.endswith(f"_{suffix}"):
+                    cand_base = req_name[: -(len(suffix) + 1)]
+                    cand_mode = suffix
+                    break
+            if cand_base in TRACK_CLASS_MAP and cand_base != "composite":
+                p = dict(track_params_dict.get(cand_base, {}))
+                p.setdefault("brokerage_per_order", eff_brokerage)
+                p.setdefault("sell_premium_charge_pct", eff_sell_pct)
+                p.setdefault("gst_pct", eff_gst_pct)
+                p.setdefault("option_scaling_cfg", eff_option_scaling)
+                if ctx_capital is not None:
+                    p["capital"] = ctx_capital
+                tracks[req_name] = _instantiate_base_track(
+                    base_type=cand_base,
+                    track_name=req_name,
+                    context=context,
+                    preferred_mode=cand_mode,
+                    track_params=p,
+                    entry_freeze_time=eff_freeze,
+                    eod_squareoff_time=eff_squareoff,
+                )
 
     return tracks

@@ -557,11 +557,25 @@ class TestColumnarSimEngine(unittest.TestCase):
         """Verify ColumnarSimEngine propagates capital override to both BaseTrack and CompositeTrack."""
         from simulation.columnar_sim_engine import SimExecutionContext
 
+        comp_cfg = {
+            "strategies": {
+                "momentum": {
+                    "enabled_tracks": [
+                        {"enabled": True, "type": "base", "name": "fast_momentum_ATM"},
+                        {"enabled": True, "type": "composite", "name": "composite_shared_ATM", "shared_pool": True, "composition": [{"fast_momentum": ["ATM"]}]},
+                    ],
+                    "tracks": {
+                        "fast_momentum": {"target_pct": 0.10, "sl_pct": 0.05},
+                    },
+                }
+            }
+        }
         sim = ColumnarSimEngine(
             data_path=self.parquet_path,
             modes=["paper"],
             capital=75000.0,
             tracks=["fast_momentum_ATM", "composite_shared_ATM"],
+            strategy_cfg=comp_cfg,
         )
         ctx = SimExecutionContext(mode="paper", starting_capital=75000.0)
         tracks = sim._init_tracks_for_mode("paper", ctx)
@@ -573,6 +587,43 @@ class TestColumnarSimEngine(unittest.TestCase):
         res = sim._build_results()
         self.assertEqual(res["paper"]["fast_momentum_ATM"]["start_capital"], 75000.0)
         self.assertEqual(res["paper"]["composite_shared_ATM"]["start_capital"], 75000.0)
+
+    def test_delayed_latency_is_unseeded_even_when_global_random_is_seeded(self):
+        """SimDelayedExecutionContext must draw unseeded OS entropy and ignore global random.seed()."""
+        import random
+        from core.common.ipc_schemas import OrderRequest
+        from simulation.columnar_sim_engine import SimDelayedExecutionContext
+
+        req = OrderRequest(
+            order_id="ORD_RNG_1",
+            mode="paper_delayed",
+            track="fast_momentum_ATM",
+            instrument_token="NSE:INFY26NOV1500CE",
+            symbol="INFY",
+            transaction_type="BUY",
+            order_type="MARKET",
+            quantity=300,
+            price=20.0,
+            trigger_price=0.0,
+            timestamp=1000.0,
+        )
+
+        random.seed(12345)
+        ctx1 = SimDelayedExecutionContext(min_delay_ms=200.0, max_delay_ms=5000.0)
+        for _ in range(5):
+            ctx1.submit_order(req)
+        seq1 = [ts for ts, _ in ctx1.pending_orders]
+
+        random.seed(12345)
+        ctx2 = SimDelayedExecutionContext(min_delay_ms=200.0, max_delay_ms=5000.0)
+        for _ in range(5):
+            ctx2.submit_order(req)
+        seq2 = [ts for ts, _ in ctx2.pending_orders]
+
+        self.assertNotEqual(seq1, seq2)
+        for ts in seq1 + seq2:
+            self.assertGreaterEqual(ts, 1000.2)
+            self.assertLessEqual(ts, 1005.0)
 
 
 if __name__ == "__main__":

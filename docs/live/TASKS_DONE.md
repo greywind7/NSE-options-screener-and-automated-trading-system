@@ -4,6 +4,19 @@ Chronological log of all completed engineering tasks, refactors, fixes, and feat
 
 ---
 
+## 2026-11-29 — High-Churn Track Retirements & Uncapped `*_runner` Suite
+
+- **Default Profile Retirements (Preserved for Experiments) ([`config/tracks/default.json`](file:///Users/yorha/Documents/Trading%20Stuff/config/tracks/default.json), [`config/tracks/v1.json`](file:///Users/yorha/Documents/Trading%20Stuff/config/tracks/v1.json), [`config/tracks/v2.json`](file:///Users/yorha/Documents/Trading%20Stuff/config/tracks/v2.json))**:
+  - Retired `fixed_target_{ITM,ATM,OTM}` and `delta_scalp_ITM2` from active default profiles because high-frequency, small-target scalping suffers severe brokerage + sell-premium + GST drag (`₹40 + 0.23% sell + 18% GST`), and retired `composite_shared_{ITM,ATM,OTM}` as redundant with only two active `v1` styles remaining.
+  - Preserved all retired classes (`FixedTargetTrack`, `DeltaScalpTrack`, `CompositeTrack`), `TRACK_CLASS_MAP` bindings, config templates, and doc references so explicit `track_filter` / custom `strategy_cfg` experiments continue working seamlessly (added explicit retired-track fallback in [`common/tracks/factory.py`](file:///Users/yorha/Documents/Trading%20Stuff/common/tracks/factory.py) and `strategy_cfg` forwarding in `BaseSuperstructure`).
+- **7 Uncapped Ratcheting Runner Tracks (`*_runner`) & `600s` Post-Ratchet Stale Timer ([`common/tracks/base_track.py`](file:///Users/yorha/Documents/Trading%20Stuff/common/tracks/base_track.py), [`common/tracks/micro_chandelier.py`](file:///Users/yorha/Documents/Trading%20Stuff/common/tracks/micro_chandelier.py), [`common/tracks/factory.py`](file:///Users/yorha/Documents/Trading%20Stuff/common/tracks/factory.py))**:
+  - Added uncapped targetless (`disable_target=True`, `target_price=0.0`) runner variants for every ratcheting track (`trend_pullback_runner`, `structural_convexity_runner`, `opening_thrust_convex_runner`, `micro_chandelier_runner`, `volatility_expansion_ratchet_runner`, `adaptive_regime_ratchet_runner`, `trend_pullback_v2_runner`), bringing active ensembles to `23` default tracks (`9 v1` + `14 v2`).
+  - Extended `MicroChandelierTrack` with continuous `option_convexity_scaling`-adjusted `+2%` stepped ratchets above `+3%` (`trailing_step_pct=0.02`) when `disable_target=True`.
+  - Implemented `ratchet_stale_timeout_sec=600.0` in `BaseTrack` (tracking `last_ratchet_ts` reset whenever `stop_loss` or `ratchet_level` increases, firing `RATCHET_STALE_TIMEOUT` in both `on_tick()` and `on_heartbeat()`).
+- **UI, Docs & Verification**: Updated [`EXECUTION_TRACKS.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/sys/EXECUTION_TRACKS.md), [`HIGH_LEVEL_DESIGN_2_0.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/sys/HIGH_LEVEL_DESIGN_2_0.md), [`LOW_LEVEL_DESIGN_2_0.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/sys/LOW_LEVEL_DESIGN_2_0.md), Simulation Lab UI labels/archetype card (`Uncapped Runners`), and unit tests across `tests/common/test_new_tracks.py`, `tests/ui/`, `tests/core/`, `tests/simulation/`, and `tests/execution/`.
+
+---
+
 ## 2026-11-29 — Transaction Charges Recalculation (`₹20/order + 0.23% Sell Premium + 18% GST`)
 
 - **Canonical Charges Engine ([`core/common/charges.py`](file:///Users/yorha/Documents/Trading%20Stuff/core/common/charges.py), [`config/execution.json`](file:///Users/yorha/Documents/Trading%20Stuff/config/execution.json), [`config/strategies.json`](file:///Users/yorha/Documents/Trading%20Stuff/config/strategies.json))**:

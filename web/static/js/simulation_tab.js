@@ -618,17 +618,24 @@ window.SimulationTab = {
     const titles = {
       fast_momentum: { label: "⚡ Fast Momentum Track", color: "var(--accent-cyan)" },
       trend_pullback: { label: "📈 Trend Pullback Track", color: "var(--accent-green)" },
-      fixed_target: { label: "🎯 Fixed Target Track", color: "var(--accent-amber)" },
+      trend_pullback_runner: { label: "🏃 Trend Pullback Runner (Uncapped SL-Trail)", color: "#22c55e" },
+      fixed_target: { label: "🎯 Fixed Target Track [Retired]", color: "var(--accent-amber)" },
       structural_convexity: { label: "💎 Structural Convexity Track (Underlying Support SL)", color: "var(--accent-cyan)" },
+      structural_convexity_runner: { label: "💎 Structural Convexity Runner (Uncapped)", color: "#06b6d4" },
       opening_thrust_convex: { label: "🚀 Opening Thrust Convex Track (09:15-10:30)", color: "var(--accent-green)" },
-      delta_scalp: { label: "🎯 Delta Scalp Track (Deep ITM2 - Zero Theta)", color: "#38bdf8" },
+      opening_thrust_convex_runner: { label: "🚀 Opening Thrust Convex Runner (Uncapped)", color: "#4ade80" },
+      delta_scalp: { label: "🎯 Delta Scalp Track [Retired]", color: "#38bdf8" },
       micro_chandelier: { label: "🕯️ Micro-Chandelier Track (Rapid Micro-Trails)", color: "#fbbf24" },
+      micro_chandelier_runner: { label: "🕯️ Micro-Chandelier Runner (Uncapped Micro-Trails)", color: "#f59e0b" },
       gamma_runner: { label: "🔥 Gamma Runner Track (OTM2 Convexity)", color: "#f43f5e" },
       volatility_expansion: { label: "🌊 Volatility Expansion Track (IV Thrust)", color: "#a855f7" },
       volatility_expansion_ratchet: { label: "🌊 Volatility Expansion Ratchet Track (Stepped Profit Trail)", color: "#c084fc" },
+      volatility_expansion_ratchet_runner: { label: "🌊 Volatility Expansion Runner (Uncapped Ratchet)", color: "#d8b4fe" },
       adaptive_regime: { label: "⏳ Adaptive Regime Track (Multi-Phase)", color: "#34d399" },
       adaptive_regime_ratchet: { label: "⏳ Adaptive Regime Ratchet Track (Phase-Calibrated Trail)", color: "#10b981" },
+      adaptive_regime_ratchet_runner: { label: "⏳ Adaptive Regime Runner (Uncapped Phase Trail)", color: "#059669" },
       trend_pullback_v2: { label: "📈 Trend Pullback V2 Track (Spread-Calibrated SL)", color: "#2dd4bf" },
+      trend_pullback_v2_runner: { label: "🏃 Trend Pullback V2 Runner (Uncapped SL-Trail)", color: "#14b8a6" },
     };
 
     for (const [key, tCfg] of Object.entries(this.config.base_tracks)) {
@@ -1554,16 +1561,16 @@ window.SimulationTab = {
 
         <div class="srm-arch-card">
           <div class="srm-arch-card-header">
-            <span style="color:var(--accent-amber);">🎯 Fixed Target Archetype</span>
-            <span class="badge ${b.fixed_target?.enabled !== false ? 'badge-win' : 'badge-loss'}">${b.fixed_target?.enabled !== false ? 'ENABLED' : 'DISABLED'}</span>
+            <span style="color:var(--accent-amber);">🚀 Uncapped Runners</span>
+            <span class="badge ${b.trend_pullback_runner?.enabled !== false || b.micro_chandelier_runner?.enabled !== false ? 'badge-win' : 'badge-loss'}">${b.trend_pullback_runner?.enabled !== false || b.micro_chandelier_runner?.enabled !== false ? 'ENABLED' : 'DISABLED'}</span>
           </div>
           <div class="srm-arch-specs">
-            <span>Target: <b>${((b.fixed_target?.target_pct || 0.15) * 100).toFixed(1)}%</b></span>
-            <span>SL: <b>${((b.fixed_target?.sl_pct || 0.05) * 100).toFixed(1)}%</b></span>
-            <span>Fixed Target: <b>₹${b.fixed_target?.fixed_target_inr || 750}</b></span>
-            <span>BE: <b>${((b.fixed_target?.breakeven_trigger_pct || 0.025) * 100).toFixed(1)}%</b></span>
-            <span>Timeout: <b>${b.fixed_target?.timeout_sec || 1800}s</b></span>
-            <span>Strikes: <b>${(b.fixed_target?.modes || ["ITM", "ATM", "OTM"]).join(", ")}</b></span>
+            <span>Target: <b>Uncapped</b></span>
+            <span>SL (Pullback): <b>${((b.trend_pullback_runner?.sl_pct || 0.05) * 100).toFixed(1)}%</b></span>
+            <span>SL (Chandelier): <b>${((b.micro_chandelier_runner?.sl_pct || 0.025) * 100).toFixed(1)}%</b></span>
+            <span>Ratchet Step: <b>+${((b.micro_chandelier_runner?.trailing_step_pct || 0.02) * 100).toFixed(1)}%</b></span>
+            <span>Stale Ratchet Exit: <b>${b.trend_pullback_runner?.ratchet_stale_timeout_sec || 600}s</b></span>
+            <span>OptScaler: <b>ON</b></span>
           </div>
         </div>
       </div>

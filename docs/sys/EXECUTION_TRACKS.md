@@ -2,7 +2,10 @@
 
 This document serves as the authoritative architectural specification and operational guide for all **Execution Tracks** in the Antigravity Trading Engine.
 
-> **Active Production Update (`2026-11-26`)**: Per [`SIMULATION_HYPOTHESIS_REPORT.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/live/SIMULATION_HYPOTHESIS_REPORT.md) and [`TASKS_DONE.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/live/TASKS_DONE.md), **`gamma_runner_OTM2` is RETIRED** from `default.json` and `v2.json` (`19` active default tracks: `12 v1` + `7 v2`), and **`option_convexity_scaling` (`OptScale`)** is enabled globally via [`config/strategies.json`](file:///Users/yorha/Documents/Trading%20Stuff/config/strategies.json) + [`BaseTrack`](file:///Users/yorha/Documents/Trading%20Stuff/common/tracks/base_track.py) (OOS verification tracked in [`EXPERIMENT_E10_W3_CAP3_OOS.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/live/EXPERIMENT_E10_W3_CAP3_OOS.md)).
+> **Active Production Update (`2026-11-29`)**:
+> - **Retired from Active Default Profiles**: `fixed_target_{ITM,ATM,OTM}`, `delta_scalp_ITM2`, and `composite_shared_{ITM,ATM,OTM}` have been removed from active default runs (`default.json`, `v1.json`, `v2.json`), alongside `gamma_runner_OTM2` (retired `2026-11-26`). Under the canonical `((₹20 entry + ₹20 exit) + 0.23% × sell_value) × 118% GST` fee structure, high-churn / capped small-target tracks are disproportionately eroded by brokerage & transaction taxes, and pooled composites had little benefit combining only two remaining v1 archetypes. All classes, config blocks, and references remain intact in code/configs for explicit `--track` / `track_filter` experimentation.
+> - **Uncapped Ratchet Runners Added (`7` variants)**: Every ratcheting track now ships an uncapped `*_runner` twin (`trend_pullback_runner`, `structural_convexity_runner`, `opening_thrust_convex_runner`, `micro_chandelier_runner`, `volatility_expansion_ratchet_runner`, `adaptive_regime_ratchet_runner`, `trend_pullback_v2_runner`) with `disable_target=True` (`target_price=0.0`), continuous trailing ratchets (blocking capital & lowering trade churn), a `600s` (`10 min`) since-last-ratchet stale timer (`RATCHET_STALE_TIMEOUT`), and full `option_convexity_scaling` (`OptScale`) across every trigger and step.
+> - **Active Ensemble Counts**: `23` active default tracks (`9 v1` + `14 v2`). OOS convexity verification tracked in [`EXPERIMENT_E10_W3_CAP3_OOS.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/live/EXPERIMENT_E10_W3_CAP3_OOS.md).
 
 ---
 
@@ -41,12 +44,14 @@ Profile configuration: [`config/tracks/v1.json`](file:///Users/yorha/Documents/T
 ┌────────────────────────────────────────────────────────────────────────┐
 │                          v1 TRACK ENSEMBLE                             │
 ├──────────────────────┬──────────────────────┬──────────────────────────┤
-│ Fast Momentum        │ Trend Pullback       │ Fixed Target             │
-│ Target: +15%         │ Target: +25%         │ Target: +15% or ₹750     │
-│ SL: -5%              │ SL: -5%              │ SL: -5%                  │
-│ Linear Decay: 900s   │ Stepped Trail: +1%   │ Timeout: 1800s           │
-│ Timeout: 1800s       │ Timeout: 3600s       │ Breakeven: +2.5%         │
+│ Fast Momentum        │ Trend Pullback       │ Trend Pullback Runner    │
+│ Target: +15%         │ Target: +25%         │ Target: Uncapped (SL/600s│
+│ SL: -5%              │ SL: -5%              │ SL: -5% | +1% Stepped    │
+│ Linear Decay: 900s   │ Stepped Trail: +1%   │ Post-Ratchet Stale: 600s │
+│ Timeout: 1800s       │ Timeout: 3600s       │ OptScale: Full Scaling   │
 └──────────────────────┴──────────────────────┴──────────────────────────┘
+  (Note: `fixed_target` and `composite_shared_*` remain in code/configs
+   for explicit experiments, but are retired from active default presets.)
 ```
 
 ---
@@ -84,29 +89,47 @@ Profile configuration: [`config/tracks/v1.json`](file:///Users/yorha/Documents/T
 
 ---
 
-### 2.3 Fixed Target Track (`fixed_target`)
+### 2.3 Fixed Target Track (`fixed_target`) — **[RETIRED FROM DEFAULTS]**
 
+- **Retirement Rationale (`2026-11-29`)**: High-churn capped-profit tracks (`₹750` / `+15%`) get eroded by round-trip brokerage & transaction taxes (`(₹40 + 0.23% × sell_value) × 118% GST`). Removed from `default.json` and `v1.json`; [`FixedTargetTrack`](file:///Users/yorha/Documents/Trading%20Stuff/common/tracks/fixed_target.py) remains registered in `TRACK_CLASS_MAP` and config templates for explicit experimentation (`track_filter`).
 - **Class**: [`FixedTargetTrack`](file:///Users/yorha/Documents/Trading%20Stuff/common/tracks/fixed_target.py)
 - **Primary Moneyness**: `ITM`, `ATM`, `OTM` (Default: `ATM`)
 - **Target / SL**: Target `+15.0%` or Cash Target `₹750.00` per trade, Stop-Loss `-5.0%`
 - **Breakeven Trigger**: `+2.5%` profit moves SL to entry.
 - **Core Mechanism — Absolute Rupee Lock**:
   - Exits as soon as absolute realized rupee gain exceeds `fixed_target_inr` (e.g. ₹750) regardless of remaining percentage upside.
-  - Ensures steady, predictable equity curve accumulation for conservative accounts.
+  - Ensures steady, predictable equity curve accumulation only when transaction costs are very low.
 - **Hard Timeout**: `1800s` (30 minutes).
-- **Best Suited For**: Low-volatility intraday environments where locking ₹500–₹1,000 per lot is preferable to chasing runners.
 
 ---
 
-### 2.4 Composite Shared Pool Tracks (`composite_track`)
+### 2.4 Composite Shared Pool Tracks (`composite_track`) — **[RETIRED FROM DEFAULTS]**
 
+- **Retirement Rationale (`2026-11-29`)**: With high-churn archetypes retired, only two active v1 styles remained, making shared-pool mixing redundant across active defaults. Removed from `default.json` and `v1.json`; [`CompositeTrack`](file:///Users/yorha/Documents/Trading%20Stuff/common/tracks/composite_track.py) remains fully supported when provided via custom `strategy_cfg` in experiments and simulations.
 - **Class**: [`CompositeTrack`](file:///Users/yorha/Documents/Trading%20Stuff/common/tracks/composite_track.py)
-- **Primary Configurations**:
-  - `composite_shared_ITM`: ITM options split across Fast Momentum, Trend Pullback, and Fixed Target.
-  - `composite_shared_ATM`: ATM options split across all three archetypes.
-  - `composite_shared_OTM`: OTM options split across all three archetypes.
+- **Primary Configurations (Experimental / Historical)**:
+  - `composite_shared_ITM`, `composite_shared_ATM`, `composite_shared_OTM`
 - **Core Mechanism**:
-  - Wraps multiple child tracks under a single parent capital pool (₹250,000), rotating accepted opportunities fairly across sub-tracks. Equal-share split presets (`composite_split_*`, `combined_star`) are retired; only `shared_pool: true` composites remain active.
+  - Wraps multiple child tracks under a single parent capital pool, rotating accepted opportunities fairly across sub-tracks (`origin_track` deterministic attribution). Equal-share split presets (`composite_split_*`, `combined_star`) were retired previously.
+
+---
+
+### 2.5 Uncapped Ratcheting Runner Tracks (`*_runner`) — **[NEW ACTIVE SUITE]**
+
+> **Philosophy**: Removing fixed take-profit targets allows winning options trends to continue compounding until a trailed stop-loss is hit or momentum stalls (`600s` without a new upward SL ratchet), naturally occupying capital in strong winners and cutting total trade frequency / brokerage drag.
+
+- **Active Runner Variants (`7` tracks across `v1` & `v2`)**:
+  1. `trend_pullback_runner` (`ITM`, `ATM`, `OTM` in `v1` & `default`) — parent: [`TrendPullbackTrack`](file:///Users/yorha/Documents/Trading%20Stuff/common/tracks/trend_pullback.py)
+  2. `structural_convexity_runner` (`ATM` in `v2` & `default`) — parent: [`StructuralConvexityTrack`](file:///Users/yorha/Documents/Trading%20Stuff/common/tracks/structural_convexity.py)
+  3. `opening_thrust_convex_runner` (`ATM` in `v2` & `default`) — parent: [`OpeningThrustConvexityTrack`](file:///Users/yorha/Documents/Trading%20Stuff/common/tracks/opening_thrust_convex.py)
+  4. `micro_chandelier_runner` (`ITM1` in `v2` & `default`) — parent: [`MicroChandelierTrack`](file:///Users/yorha/Documents/Trading%20Stuff/common/tracks/micro_chandelier.py), extending its staircase continuously above `+9%` in convexity-scaled `+2.0%` steps (`trailing_step_pct = 0.02`, e.g., `+11% -> +9%`, `+13% -> +11%`, ...)
+  5. `volatility_expansion_ratchet_runner` (`ATM` in `v2` & `default`) — parent: [`VolatilityExpansionRatchetTrack`](file:///Users/yorha/Documents/Trading%20Stuff/common/tracks/volatility_expansion_ratchet.py)
+  6. `adaptive_regime_ratchet_runner` (Dynamic `ATM`/`ITM1` in `v2` & `default`) — parent: [`AdaptiveRegimeRatchetTrack`](file:///Users/yorha/Documents/Trading%20Stuff/common/tracks/adaptive_regime_ratchet.py)
+  7. `trend_pullback_v2_runner` (`ITM1` in `v2` & `default`) — parent: [`TrendPullbackV2Track`](file:///Users/yorha/Documents/Trading%20Stuff/common/tracks/trend_pullback_v2.py)
+- **Shared Mechanics (`BaseTrack` & `TrackFactory`)**:
+  - **No Fixed Target**: `disable_target=True` overrides `target_pct = 0.0` (`TradeState.target_price = 0.0`) so profit targets never fire (`TARGET_HIT` skipped); `TrendPullback*` runners also set `timeout_sec = 0.0` so trades stay open on momentum.
+  - **`600s` Post-Ratchet Stale Timer (`RATCHET_STALE_TIMEOUT`)**: `BaseTrack` initializes `trade.metadata["last_ratchet_ts"] = entry_time`. Every time `stop_loss` increases (`> prev_sl + 1e-6`) or `ratchet_level` rises, `last_ratchet_ts` resets to current `ts`. Checked in both `on_tick()` and `on_heartbeat()`, exiting cleanly once `ts - last_ratchet_ts >= 600.0`.
+  - **Full `optscaler` Integration**: Every initial SL (with live spread floor), breakeven trigger, ratchet threshold, staircase step size (`trailing_step_pct`), buffer, and stagnation/deceleration threshold passes through `BaseTrack._scaled_pct()` / `compute_convexity_scaled_targets()`.
 
 ---
 
@@ -173,10 +196,11 @@ Profile configuration: [`config/tracks/v2.json`](file:///Users/yorha/Documents/T
 
 ---
 
-### 3.3 Delta Scalp Track (`delta_scalp`)
+### 3.3 Delta Scalp Track (`delta_scalp`) — **[RETIRED FROM DEFAULTS]**
 
-> **Quadrant: Low Risk, Low Reward**
+> **Quadrant: Low Risk, Low Reward (Removed from `default.json` & `v2.json` on `2026-11-29`)**
 
+- **Retirement Rationale**: High trade frequency combined with a tight `+7.0%` target is heavily taxed by `((₹20 entry + ₹20 exit) + 0.23% × sell_value) × 118% GST` charges. Preserved in `DeltaScalpTrack` and config templates for explicit `track_filter` testing.
 - **Class**: [`DeltaScalpTrack`](file:///Users/yorha/Documents/Trading%20Stuff/common/tracks/delta_scalp.py)
 - **Moneyness**: Deep `ITM2` ($\Delta \approx 0.80 - 0.85$)
 - **Core Philosophy**:
@@ -381,10 +405,10 @@ Enabled globally via [`config/strategies.json`](file:///Users/yorha/Documents/Tr
 ## 6. Track Management & Usage Guide
 
 ### 6.1 Profile Directory (`config/tracks/` & `config/strategies.json`)
-Track configurations are isolated in dedicated profile JSON files (`gamma_runner_OTM2` retired from active profiles on `2026-11-26`):
-- `config/tracks/v1.json`: The `12` baseline legacy tracks + composite tracks.
-- `config/tracks/v2.json`: The `9` active multi-regime tracks (`7` original active v2 tracks + `volatility_expansion_ratchet_ATM` & `adaptive_regime_ratchet_ATM`; `gamma_runner_OTM2` retired).
-- `config/tracks/default.json`: Active `21`-track ensemble combining `12 v1` + `9 v2` runnable tracks (plus 3 `composite_shared_*` ensembles included in `default` and `v1`).
+Track configurations are isolated in dedicated profile JSON files (`gamma_runner_OTM2` retired `2026-11-26`; `fixed_target_*`, `delta_scalp_ITM2`, and `composite_shared_*` retired from defaults `2026-11-29`, preserved in code/configs for explicit experimentation):
+- `config/tracks/v1.json`: `9` active tracks (`fast_momentum_{ITM,ATM,OTM}`, `trend_pullback_{ITM,ATM,OTM}`, `trend_pullback_runner_{ITM,ATM,OTM}`).
+- `config/tracks/v2.json`: `14` active multi-regime tracks (`7` original active ratcheted/regime `v2` tracks + their `6` `*_runner` twins + `volatility_expansion_ATM`; `micro_chandelier_runner_ITM1`, `structural_convexity_runner_ATM`, `opening_thrust_convex_runner_ATM`, `volatility_expansion_ratchet_runner_ATM`, `adaptive_regime_ratchet_runner_ATM`, `trend_pullback_v2_runner_ITM1`).
+- `config/tracks/default.json`: Active `23`-track ensemble combining `9 v1` + `14 v2` runnable tracks.
 
 ### 6.2 Command Line Interface (`runner.py`) & Admin Ops UI
 Run simulations or live trading with profile presets or individual tracks:

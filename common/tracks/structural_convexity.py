@@ -74,8 +74,8 @@ class StructuralConvexityTrack(BaseTrack):
         if bid <= trade.stop_loss:
             return "EMERGENCY_SL_HIT"
 
-        # 3. Target Check
-        if trade.target_price and bid >= trade.target_price:
+        # 3. Target Check (when enabled)
+        if trade.target_price and trade.target_price > 0.0 and bid >= trade.target_price:
             return "TARGET_HIT"
 
         # 4. Asymmetric Trailing & Breakeven Ratchets (scaled by option convexity factor)

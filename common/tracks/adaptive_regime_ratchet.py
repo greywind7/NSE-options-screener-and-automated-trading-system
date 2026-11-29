@@ -94,8 +94,8 @@ class AdaptiveRegimeRatchetTrack(AdaptiveRegimeTrack):
         profit_pct = (bid - trade.entry_price) / trade.entry_price
         peak_profit_pct = (trade.highest_price - trade.entry_price) / trade.entry_price
 
-        # 1. Hard Target Hit
-        if bid >= trade.target_price:
+        # 1. Hard Target Hit (when enabled)
+        if trade.target_price and trade.target_price > 0.0 and bid >= trade.target_price:
             return "TARGET_HIT"
 
         # 2. Stop Loss / Trailed Ratchet Hit

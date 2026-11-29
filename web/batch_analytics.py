@@ -46,8 +46,20 @@ def parse_track_taxonomy(track_name: str) -> Dict[str, str]:
         family = "fast_momentum"
     elif "trend_pullback" in lower:
         family = "trend_pullback"
+    elif "micro_chandelier" in lower:
+        family = "micro_chandelier"
+    elif "volatility_expansion" in lower:
+        family = "volatility_expansion"
+    elif "adaptive_regime" in lower:
+        family = "adaptive_regime"
+    elif "structural_convexity" in lower:
+        family = "structural_convexity"
+    elif "opening_thrust" in lower:
+        family = "opening_thrust"
     elif "fixed_target" in lower:
         family = "fixed_target"
+    elif "delta_scalp" in lower:
+        family = "delta_scalp"
     elif "gamma_runner" in lower:
         family = "gamma_runner"
     else:

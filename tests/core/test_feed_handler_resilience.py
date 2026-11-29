@@ -242,13 +242,29 @@ class TestConfigPropagationConsistency(unittest.TestCase):
     def test_superstructures_and_tracks_respect_capital_override(self):
         """Paper, Delayed, Live superstructures & create_tracks must honor explicit starting_capital."""
         custom_cap = 175000.0
+        comp_strategy_cfg = {
+            "strategies": {
+                "momentum": {
+                    "enabled_tracks": [
+                        {"enabled": True, "type": "base", "name": "fast_momentum"},
+                        {"enabled": True, "type": "base", "name": "trend_pullback_runner_ATM"},
+                        {"enabled": True, "type": "composite", "name": "composite_shared_ATM", "shared_pool": True, "composition": [{"fast_momentum": ["ATM"]}]},
+                    ],
+                    "tracks": {
+                        "fast_momentum": {"target_pct": 0.10, "sl_pct": 0.05},
+                        "trend_pullback_runner": {"target_pct": 0.0, "sl_pct": 0.05, "disable_target": True, "ratchet_stale_timeout_sec": 600.0},
+                    },
+                }
+            }
+        }
         for cls, kw in (
             (PaperSuperstructure, {"starting_capital": custom_cap}),
             (DelayedSuperstructure, {"starting_capital": custom_cap}),
             (LiveSuperstructure, {"initial_capital": custom_cap, "enable_polling": False}),
         ):
             s = cls(
-                track_names=["fast_momentum", "composite_shared_ATM"],
+                track_names=["fast_momentum", "trend_pullback_runner_ATM", "composite_shared_ATM"],
+                strategy_cfg=comp_strategy_cfg,
                 rms_ipc=f"inproc://rms_{cls.__name__}",
                 feed_ipc=f"inproc://feed_{cls.__name__}",
                 quotes_stream_ipc=f"inproc://qstream_{cls.__name__}",
@@ -261,6 +277,7 @@ class TestConfigPropagationConsistency(unittest.TestCase):
             try:
                 self.assertAlmostEqual(s.risk_mgr.starting_capital, custom_cap)
                 self.assertAlmostEqual(s.tracks["fast_momentum"].allocated_capital, custom_cap)
+                self.assertAlmostEqual(s.tracks["trend_pullback_runner_ATM"].allocated_capital, custom_cap)
                 self.assertAlmostEqual(s.tracks["composite_shared_ATM"].total_capital, custom_cap)
                 if hasattr(s, "initial_capital"):
                     self.assertAlmostEqual(s.initial_capital, custom_cap)
@@ -269,8 +286,13 @@ class TestConfigPropagationConsistency(unittest.TestCase):
 
         # create_tracks directly via SimExecutionContext also inherits context capital
         sim_ctx = SimExecutionContext(mode="paper", starting_capital=140000.0)
-        tracks = create_tracks(sim_ctx, track_filter=["fast_momentum_ATM", "composite_shared_ATM"])
+        tracks = create_tracks(
+            sim_ctx,
+            strategy_cfg=comp_strategy_cfg,
+            track_filter=["fast_momentum_ATM", "trend_pullback_runner_ATM", "composite_shared_ATM"],
+        )
         self.assertAlmostEqual(tracks["fast_momentum_ATM"].allocated_capital, 140000.0)
+        self.assertAlmostEqual(tracks["trend_pullback_runner_ATM"].allocated_capital, 140000.0)
         self.assertAlmostEqual(tracks["composite_shared_ATM"].total_capital, 140000.0)
 
     def test_direct_option_sim_and_zero_overrides_respected(self):

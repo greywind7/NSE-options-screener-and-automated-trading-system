@@ -103,8 +103,22 @@ class TestOriginTrackDeterminismAndQuarantine(unittest.TestCase):
             f.write(json.dumps(valid_evt) + "\n")
             f.write(json.dumps(ambiguous_evt) + "\n")
 
+        comp_cfg = {
+            "strategies": {
+                "momentum": {
+                    "enabled_tracks": [
+                        {"enabled": True, "type": "composite", "name": "composite_shared_ITM", "shared_pool": True, "composition": [{"fast_momentum": ["ITM"]}, {"trend_pullback": ["ITM"]}]},
+                    ],
+                    "tracks": {
+                        "fast_momentum": {"target_pct": 0.10, "sl_pct": 0.05},
+                        "trend_pullback": {"target_pct": 0.25, "sl_pct": 0.05},
+                    },
+                }
+            }
+        }
         paper = PaperSuperstructure(
             track_names=["composite_shared_ITM"],
+            strategy_cfg=comp_cfg,
             rms_ipc="inproc://dummy_rms_orig",
             feed_ipc="inproc://dummy_feed_orig",
             hb_ipc="inproc://dummy_hb_orig",
@@ -251,7 +265,11 @@ class TestAdminAndHealthAPIs(unittest.IsolatedAsyncioTestCase):
         track_names = [t["name"] for t in cfg["tracks"]]
         self.assertIn("fast_momentum_ATM", track_names)
         self.assertIn("structural_convexity_ATM", track_names)
-        self.assertIn("composite_shared_ITM", track_names)
+        self.assertIn("trend_pullback_runner_ATM", track_names)
+        self.assertIn("micro_chandelier_runner_ITM1", track_names)
+        self.assertNotIn("composite_shared_ITM", track_names)
+        self.assertNotIn("fixed_target_ATM", track_names)
+        self.assertNotIn("delta_scalp_ITM2", track_names)
         # Bare config templates without moneyness must NOT be exposed as runnable tracks
         self.assertNotIn("fast_momentum", track_names)
         self.assertNotIn("gamma_runner", track_names)
@@ -282,7 +300,7 @@ class TestAdminAndHealthAPIs(unittest.IsolatedAsyncioTestCase):
             req_strat._read_bytes = json.dumps({
                 "modes": ["paper", "paper_delayed"],
                 "tracks_by_mode": {
-                    "paper": ["fast_momentum_ATM", "composite_shared_ITM"],
+                    "paper": ["fast_momentum_ATM", "trend_pullback_runner_ATM"],
                     "paper_delayed": ["trend_pullback_ITM"],
                 },
                 "continue_state": True,
@@ -295,7 +313,7 @@ class TestAdminAndHealthAPIs(unittest.IsolatedAsyncioTestCase):
             self.assertIn("scoring_engine", spawned_roles)
             self.assertNotIn("rms_service", spawned_roles)
             self.assertIn("exec_paper_fast_momentum_ATM", spawned_roles)
-            self.assertIn("exec_paper_composite_shared_ITM", spawned_roles)
+            self.assertIn("exec_paper_trend_pullback_runner_ATM", spawned_roles)
             self.assertIn("exec_paper_delayed_trend_pullback_ITM", spawned_roles)
             self.assertEqual(len(spawned_roles), 4)
 

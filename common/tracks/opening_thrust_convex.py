@@ -67,8 +67,8 @@ class OpeningThrustConvexityTrack(BaseTrack):
         if curr_min >= self.cutoff_minutes:
             return "MORNING_SESSION_CUTOFF"
 
-        # 2. Hard Target Hit
-        if bid >= trade.target_price:
+        # 2. Hard Target Hit (when enabled)
+        if trade.target_price and trade.target_price > 0.0 and bid >= trade.target_price:
             return "TARGET_HIT"
 
         # 3. Stop Loss Hit

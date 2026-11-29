@@ -2,7 +2,7 @@
 Paper Superstructure: Instantaneous Simulated Execution Engine.
 Fills orders immediately against latest Ask/Bid quotes with zero artificial lag.
 """
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 import time
 import zmq
 
@@ -29,6 +29,7 @@ class PaperSuperstructure(BaseSuperstructure):
         ctx: Optional[zmq.Context] = None,
         continue_state: bool = False,
         starting_capital: Optional[float] = None,
+        strategy_cfg: Optional[Dict[str, Any]] = None,
     ):
         super().__init__(
             mode="paper",
@@ -42,6 +43,7 @@ class PaperSuperstructure(BaseSuperstructure):
             ctx=ctx,
             continue_state=continue_state,
             starting_capital=starting_capital,
+            strategy_cfg=strategy_cfg,
         )
 
     def submit_order(self, request: OrderRequest) -> None:

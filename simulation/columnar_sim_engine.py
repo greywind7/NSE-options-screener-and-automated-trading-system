@@ -17,6 +17,9 @@ import re
 import shutil
 import sys
 import time
+
+# Dedicated OS-entropy RNG so delayed execution latency is never deterministically seeded by caller PRNG state
+_DELAY_RNG = random.SystemRandom()
 from typing import Any, Dict, List, Optional, Set, Tuple
 import numpy as np
 import polars as pl
@@ -133,7 +136,7 @@ class SimDelayedExecutionContext(ExecutionContext):
     def submit_order(self, request: OrderRequest) -> None:
         if request.transaction_type == "BUY":
             delay_sec = (
-                random.uniform(self.min_delay_ms, self.max_delay_ms) / 1000.0
+                _DELAY_RNG.uniform(self.min_delay_ms, self.max_delay_ms) / 1000.0
                 if self.max_delay_ms > self.min_delay_ms
                 else self.min_delay_ms / 1000.0
             )
@@ -1242,7 +1245,11 @@ class ColumnarSimEngine:
             if entry_ask <= 0.0:
                 continue
 
-            delayed_delay = random.uniform(self.min_delay_ms, self.max_delay_ms) / 1000.0
+            delayed_delay = (
+                _DELAY_RNG.uniform(self.min_delay_ms, self.max_delay_ms) / 1000.0
+                if self.max_delay_ms > self.min_delay_ms
+                else self.min_delay_ms / 1000.0
+            )
             delayed_entry_ts = entry_ts + delayed_delay
             delayed_ticks = contract_ticks.filter(pl.col("exchange_timestamp") >= delayed_entry_ts)
             delayed_ask = float(delayed_ticks.row(0, named=True).get("ask", entry_ask)) if len(delayed_ticks) > 0 else entry_ask

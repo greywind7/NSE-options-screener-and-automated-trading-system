@@ -994,7 +994,7 @@ def main():
     p_start.add_argument("--exchange", default="NSE", choices=["NSE", "MCX"], help="Target market exchange (default: NSE)")
     p_start.add_argument("--mcx", action="store_true", help="Shortcut for --exchange MCX")
     p_start.add_argument("--mode", "--modes", dest="mode", default="paper", help="Execution mode(s): paper, paper_delayed, live, all, or comma-separated e.g. 'paper,live' (default: paper)")
-    p_start.add_argument("--tracks", "--track", dest="tracks", default=None, help="Filter active strategy tracks: fast_momentum, trend_pullback, fixed_target, composite, or ALL")
+    p_start.add_argument("--tracks", "--track", dest="tracks", default=None, help="Filter active strategy tracks: fast_momentum, trend_pullback, trend_pullback_runner, micro_chandelier_runner, or ALL")
     p_start.add_argument("--no-rms", dest="no_rms", action="store_true", default=False, help="Do not spawn fallback RMS service (attach to Core RMS)")
     p_start.add_argument("--continue", dest="continue_state", action="store_true", help="Recover previous state & active positions from today's journals")
     p_start.add_argument("--legacy", action="store_true", default=False, help="Run legacy strategy engine instead of 2.0 distributed architecture")

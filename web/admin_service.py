@@ -182,7 +182,7 @@ class AdminService:
         try:
             default_enabled = get_enabled_track_names(strategy_cfg=strat_cfg or None)
         except Exception:
-            default_enabled = ["fast_momentum_ATM", "trend_pullback_ITM", "fixed_target_ATM", "composite_shared_ITM"]
+            default_enabled = ["fast_momentum_ATM", "trend_pullback_ITM", "trend_pullback_runner_ITM", "micro_chandelier_runner_ITM1"]
 
         all_track_ids: List[str] = []
         track_meta: Dict[str, Dict[str, Any]] = {}

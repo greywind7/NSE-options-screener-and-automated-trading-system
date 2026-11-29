@@ -99,13 +99,13 @@ class TestDashboard(unittest.TestCase):
                 "data": {"track": "fast_momentum_ATM", "status": "CLOSED", "realized_pnl": -500.0}
             }) + "\n")
 
-        # Write sample journal for paper_delayed composite_shared_ITM
-        delayed_journal = os.path.join(session_dir, "journal_paper_delayed_composite_shared_ITM.jsonl")
+        # Write sample journal for paper_delayed trend_pullback_runner_ITM
+        delayed_journal = os.path.join(session_dir, "journal_paper_delayed_trend_pullback_runner_ITM.jsonl")
         with open(delayed_journal, "w", encoding="utf-8") as f:
             f.write(json.dumps({
                 "event": "TRADE_EXIT",
                 "mode": "paper_delayed",
-                "data": {"track": "composite_shared_ITM", "status": "CLOSED", "realized_pnl": 3000.0}
+                "data": {"track": "trend_pullback_runner_ITM", "status": "CLOSED", "realized_pnl": 3000.0}
             }) + "\n")
 
         # Write stale legacy journal that SHOULD be filtered out
@@ -124,8 +124,8 @@ class TestDashboard(unittest.TestCase):
         self.assertIn("fast_momentum_ATM", rendered)
         self.assertIn("₹+1,000.00" if "1,000" in rendered else "1000", rendered)
 
-        # Verify delayed matrix shows composite_shared_ITM metrics
-        self.assertIn("composite_shared_ITM", rendered)
+        # Verify delayed matrix shows trend_pullback_runner_ITM metrics
+        self.assertIn("trend_pullback_runner_ITM", rendered)
         self.assertTrue("3,000" in rendered or "3000" in rendered)
 
         # Verify stale track is completely ignored

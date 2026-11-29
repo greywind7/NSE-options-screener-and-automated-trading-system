@@ -103,8 +103,9 @@ class LiveSuperstructure(BaseSuperstructure):
         recordings_dir: Optional[str] = None,
         ctx: Optional[zmq.Context] = None,
         continue_state: bool = False,
+        strategy_cfg: Optional[Dict[str, Any]] = None,
     ):
-        tracks = track_names or ["fast_momentum", "trend_pullback", "fixed_target"]
+        tracks = track_names or ["fast_momentum", "trend_pullback", "trend_pullback_runner"]
         super().__init__(
             mode="live",
             track_names=tracks,
@@ -117,6 +118,7 @@ class LiveSuperstructure(BaseSuperstructure):
             ctx=ctx,
             continue_state=continue_state,
             starting_capital=initial_capital,
+            strategy_cfg=strategy_cfg,
         )
 
         live_cfg = self._cfg.get_execution_mode_config("live")

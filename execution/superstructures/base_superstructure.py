@@ -51,15 +51,17 @@ class BaseSuperstructure(ExecutionContext, ABC):
         starting_capital: Optional[float] = None,
         daily_loss_limit_inr: Optional[float] = None,
         max_capital_per_trade_pct: Optional[float] = None,
+        strategy_cfg: Optional[Dict[str, Any]] = None,
     ):
         from core.config.config_loader import get_config_manager
         from common.tracks.factory import get_enabled_track_names, create_tracks
         self._cfg = get_config_manager()
+        self.strategy_cfg = strategy_cfg
         ipc = self._cfg.get_ipc_endpoints()
         rec_cfg = self._cfg.get_recorder_config()
 
         self._mode = mode
-        self.track_names = track_names or get_enabled_track_names()
+        self.track_names = track_names or get_enabled_track_names(strategy_cfg=self.strategy_cfg)
         self.rms_ipc = rms_ipc or ipc.get("rms_strike_ipc", DEFAULT_RMS_SUB_IPC)
         self.quotes_stream_ipc = quotes_stream_ipc or feed_ipc or ipc.get("quotes_stream_ipc", DEFAULT_QUOTES_STREAM_IPC)
         self.quotes_router_ipc = quotes_router_ipc or ipc.get("quotes_router_ipc", DEFAULT_QUOTES_ROUTER_IPC)
@@ -472,7 +474,11 @@ class BaseSuperstructure(ExecutionContext, ABC):
     def _init_tracks(self) -> None:
         """Factory import and instantiation of requested tracks."""
         from common.tracks.factory import create_tracks
-        self.tracks = create_tracks(context=self, track_filter=self.track_names)
+        self.tracks = create_tracks(
+            context=self,
+            strategy_cfg=self.strategy_cfg,
+            track_filter=self.track_names,
+        )
         for name in self.tracks.keys():
             _logger.info(f"[{self.mode.upper()}] Registered track: {name}")
 

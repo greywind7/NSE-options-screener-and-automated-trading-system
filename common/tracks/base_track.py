@@ -138,6 +138,10 @@ class BaseTrack(ABC):
         self.preferred_mode = preferred_mode.upper() if preferred_mode else None
         self.parent_track = parent_track
 
+        # Configurable disable_target (uncapped runner) & stale-ratchet timer (e.g. 600s since last ratchet)
+        self.disable_target: bool = bool(kwargs.get("disable_target", False)) or (float(target_pct or 0.0) <= 0.0)
+        self.ratchet_stale_timeout_sec: float = float(kwargs.get("ratchet_stale_timeout_sec", 0.0) or 0.0)
+
         # Configurable entry freeze and EOD auto-squareoff times (IST)
         self.entry_freeze_time = str(entry_freeze_time or kwargs.get("entry_freeze_time") or "15:00")
         self.eod_squareoff_time = str(eod_squareoff_time or kwargs.get("eod_squareoff_time") or "15:15")
@@ -287,7 +291,7 @@ class BaseTrack(ABC):
             return None
 
         # INVARIANT #2: Strict Ask-based entry, target, and SL computations (with optional Option Convexity Scaling)
-        eff_target_pct = float(target_pct_override) if target_pct_override is not None else self.target_pct
+        eff_target_pct = 0.0 if self.disable_target else (float(target_pct_override) if target_pct_override is not None else self.target_pct)
         eff_sl_pct = float(sl_pct_override) if sl_pct_override is not None else self.sl_pct
         spot_price = float(getattr(opp, "trigger_price", 0.0) or 0.0)
         conv_scale = compute_convexity_scale(spot_price, ask, self.option_scaling_cfg)
@@ -300,9 +304,11 @@ class BaseTrack(ABC):
                 ask,
                 self.option_scaling_cfg,
             )
+        if self.disable_target:
+            eff_target_pct = 0.0
         eff_be_pct = (float(self.breakeven_trigger_pct) * conv_scale) if self.breakeven_trigger_pct else 0.0
         entry_ask = ask
-        target_price = entry_ask * (1.0 + eff_target_pct)
+        target_price = 0.0 if self.disable_target else (entry_ask * (1.0 + eff_target_pct))
         stop_loss = entry_ask * (1.0 - eff_sl_pct)
 
         # Risk Gate 3: Stop-Loss Solvency Invariant
@@ -358,6 +364,9 @@ class BaseTrack(ABC):
                 "target_pct": eff_target_pct,
                 "sl_pct": eff_sl_pct,
                 "breakeven_trigger_pct": eff_be_pct,
+                "uncapped_target": bool(self.disable_target),
+                "ratchet_stale_timeout_sec": float(self.ratchet_stale_timeout_sec),
+                "last_ratchet_ts": now_ts,
                 "underlying_symbol": opp.symbol,
                 "underlying_entry_price": float(opp.trigger_price) if getattr(opp, "trigger_price", None) else None,
                 "trigger_price": float(opp.trigger_price) if getattr(opp, "trigger_price", None) else None,
@@ -466,6 +475,8 @@ class BaseTrack(ABC):
                 continue
             trade.current_bid = bid
             trade.highest_price = max(trade.highest_price, bid)
+            prev_sl = float(trade.stop_loss)
+            prev_ratchet_lvl = int(trade.ratchet_level)
 
             # Breakeven Ratchet: if price reaches scaled breakeven_trigger_pct, ratchet SL to entry_price (0% loss)
             eff_be_pct = float(trade.metadata.get("breakeven_trigger_pct", self.breakeven_trigger_pct or 0.0) or 0.0)
@@ -480,6 +491,15 @@ class BaseTrack(ABC):
             reason = self.evaluate_exit_rules(trade, ltp, bid, ask, ts)
             if reason:
                 self.exit_trade(trade, exit_price=bid, reason=reason, ts=ts)
+                continue
+
+            # Track upward SL ratchet movement & enforce stale-ratchet timer (e.g. 600s since last ratchet)
+            if trade.stop_loss > prev_sl + 1e-6 or int(trade.ratchet_level) > prev_ratchet_lvl:
+                trade.metadata["last_ratchet_ts"] = ts
+            if self.ratchet_stale_timeout_sec > 0.0:
+                last_r_ts = float(trade.metadata.get("last_ratchet_ts") or trade.entry_time or 0.0)
+                if last_r_ts > 0.0 and (ts - last_r_ts) >= self.ratchet_stale_timeout_sec:
+                    self.exit_trade(trade, exit_price=bid, reason="RATCHET_STALE_TIMEOUT", ts=ts)
 
     def on_heartbeat(self, ts: float) -> None:
         """Periodic heartbeat evaluation for active open trades (stagnation timeout, EOD square-off)."""
@@ -512,9 +532,16 @@ class BaseTrack(ABC):
                 "VELOCITY_TIMEOUT",
                 "DECELERATION_TIMEOUT",
                 "MIDDAY_CONSOLIDATION_TIMEOUT",
+                "RATCHET_STALE_TIMEOUT",
                 "TIMEOUT",
             ):
                 self.exit_trade(trade, exit_price=bid, reason=reason, ts=ts)
+                continue
+
+            if self.ratchet_stale_timeout_sec > 0.0:
+                last_r_ts = float(trade.metadata.get("last_ratchet_ts") or trade.entry_time or 0.0)
+                if last_r_ts > 0.0 and (ts - last_r_ts) >= self.ratchet_stale_timeout_sec:
+                    self.exit_trade(trade, exit_price=bid, reason="RATCHET_STALE_TIMEOUT", ts=ts)
 
     def exit_trade(self, trade: TradeState, exit_price: float, reason: str, ts: float) -> None:
         """Initiate trade exit."""

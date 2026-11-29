@@ -81,7 +81,7 @@ class TrendPullbackTrack(BaseTrack):
                         trade.ratchet_level = max(trade.ratchet_level, steps)
 
         # 2. Hard Target Check
-        if bid >= trade.target_price:
+        if trade.target_price and trade.target_price > 0.0 and bid >= trade.target_price:
             return "TARGET_HIT"
 
         # 3. Stop-Loss Check (initial SL, breakeven SL, or trailed SL)
@@ -89,7 +89,7 @@ class TrendPullbackTrack(BaseTrack):
             return "SL_HIT"
 
         # 4. Configurable Max Holding Timeout
-        if elapsed >= self.timeout_sec:
+        if self.timeout_sec > 0.0 and elapsed >= self.timeout_sec:
             return "PULLBACK_TIMEOUT"
 
         return None
