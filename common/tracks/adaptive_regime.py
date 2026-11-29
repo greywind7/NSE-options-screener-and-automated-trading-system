@@ -79,8 +79,8 @@ class AdaptiveRegimeTrack(BaseTrack):
         profit_pct = (bid - trade.entry_price) / trade.entry_price if trade.entry_price > 0 else 0.0
         peak_profit_pct = (trade.highest_price - trade.entry_price) / trade.entry_price if trade.entry_price > 0 else 0.0
 
-        # Hard Target Hit
-        if bid >= trade.target_price:
+        # Hard Target Hit (when enabled)
+        if trade.target_price and trade.target_price > 0.0 and bid >= trade.target_price:
             return "TARGET_HIT"
 
         # Hard Stop Loss Hit

@@ -526,6 +526,43 @@ class TestNewExecutionTracks(unittest.TestCase):
         self.assertEqual(trade2.status, "CLOSED")
         self.assertEqual(trade2.exit_reason, "RATCHET_STALE_TIMEOUT")
 
+    def test_runner_delayed_and_live_fill_preserves_uncapped_target(self):
+        """on_order_result on delayed/live FILLED must preserve target_price=0.0 and reset last_ratchet_ts."""
+        from core.common.ipc_schemas import OrderResult
+
+        delayed_ctx = DummyExecutionContext(mode="paper_delayed")
+        tracks = create_tracks(
+            context=delayed_ctx,
+            track_filter=["micro_chandelier_runner_ITM1", "trend_pullback_runner_ATM"],
+        )
+        for name, track in tracks.items():
+            opp = _make_dummy_opp(symbol=f"DLY_{name}")
+            trade = track.on_opportunity(opp)
+            self.assertIsNotNone(trade)
+            self.assertEqual(trade.target_price, 0.0)
+            req = delayed_ctx.submitted_orders[-1]
+
+            fill_ts = opp.timestamp + 25.0
+            fill_px = trade.entry_ask + 1.0
+            track.on_order_result(OrderResult(
+                order_id=req.order_id,
+                status="FILLED",
+                fill_price=fill_px,
+                fill_quantity=req.quantity,
+                fill_timestamp=fill_ts,
+            ))
+
+            # Must remain uncapped (0.0, NEVER fill_px!) and reset ratchet timer to fill_ts
+            self.assertEqual(trade.target_price, 0.0, f"{name} lost target_price=0.0 in on_order_result")
+            self.assertLess(trade.stop_loss, fill_px)
+            self.assertAlmostEqual(trade.metadata["last_ratchet_ts"], fill_ts)
+
+            # Ticks at fill_px and +20% above fill_px must stay OPEN (never false TARGET_HIT)
+            track.on_tick(trade.token, ltp=fill_px, bid=fill_px, ask=fill_px + 0.1, ts=fill_ts + 1.0)
+            self.assertEqual(trade.status, "OPEN", f"{name} false-exited at fill_px: {trade.exit_reason}")
+            track.on_tick(trade.token, ltp=fill_px * 1.2, bid=fill_px * 1.2, ask=fill_px * 1.2 + 0.1, ts=fill_ts + 10.0)
+            self.assertEqual(trade.status, "OPEN", f"{name} false-exited at +20%: {trade.exit_reason}")
+
 
 if __name__ == "__main__":
     unittest.main()

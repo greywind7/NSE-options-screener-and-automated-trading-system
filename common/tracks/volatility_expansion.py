@@ -44,8 +44,8 @@ class VolatilityExpansionTrack(BaseTrack):
         elapsed = ts - trade.entry_time
         profit_pct = (bid - trade.entry_price) / trade.entry_price if trade.entry_price > 0 else 0.0
 
-        # 1. Target Hit (+25%)
-        if bid >= trade.target_price:
+        # 1. Target Hit (+25%, when enabled)
+        if trade.target_price and trade.target_price > 0.0 and bid >= trade.target_price:
             return "TARGET_HIT"
 
         # 2. Stop Loss Hit

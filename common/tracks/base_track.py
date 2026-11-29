@@ -630,9 +630,16 @@ class BaseTrack(ABC):
                 trade.highest_price = result.fill_price
                 t_pct = float(trade.metadata.get("target_pct", self.target_pct))
                 s_pct = float(trade.metadata.get("sl_pct", self.sl_pct))
-                # Re-calculate target and SL strictly using executable Ask / fill
-                trade.target_price = result.fill_price * (1.0 + t_pct)
+                is_uncapped = (
+                    self.disable_target
+                    or bool(trade.metadata.get("uncapped_target"))
+                    or t_pct <= 0.0
+                )
+                # Re-calculate target and SL strictly using executable Ask / fill (keep 0.0 for uncapped runners)
+                trade.target_price = 0.0 if is_uncapped else (result.fill_price * (1.0 + t_pct))
                 trade.stop_loss = result.fill_price * (1.0 - s_pct)
+                # Start 600s stale-ratchet countdown from actual fill timestamp
+                trade.metadata["last_ratchet_ts"] = float(result.fill_timestamp)
                 self.context.record_trade_event("TRADE_FILLED", trade.to_dict())
             elif result.status == "REJECTED":
                 trade.status = "REJECTED"
