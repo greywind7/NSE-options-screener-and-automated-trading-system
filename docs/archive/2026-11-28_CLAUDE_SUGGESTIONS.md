@@ -2,7 +2,7 @@
 
 > **Author**: Claude Sonnet 4.6 (Thinking) — Automated Architecture Review
 > **Date**: 2026-11-28 (IST)
-> **Companion**: [`CLAUDE_AUDIT.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/live/Claude%20audit.md) (rename pending)
+> **Companion**: [`2026-11-28_CLAUDE_AUDIT.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/archive/2026-11-28_CLAUDE_AUDIT.md) (archived after `2026-11-30` triage into `docs/live/IMPROVEMENTS.md`)
 > **Scope**: Workflow efficiency, system resilience, observability, and production robustness improvements derived from full codebase inspection
 > **Status**: Living document — update as suggestions are implemented or superseded
 

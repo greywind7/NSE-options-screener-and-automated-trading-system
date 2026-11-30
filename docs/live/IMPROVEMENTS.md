@@ -1,8 +1,8 @@
 # Platform Enhancements & Alpha Roadmap (`IMPROVEMENTS.md`)
 
-**Date**: 2026-11-26  
-**Scope**: Remaining Post-Rollout Architectural Evolution, Scoring/Alpha Research, Simulation Speedups, Live Groww Hardening, and Carried-Over Audit Remediation.  
-**Related Journals**: Completed milestones & implementation details live in [`TASKS_DONE.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/live/TASKS_DONE.md); pending `E10_W3_CAP3` out-of-sample protocol lives in [`EXPERIMENT_E10_W3_CAP3_OOS.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/live/EXPERIMENT_E10_W3_CAP3_OOS.md); historical audit archive is [`2026-11-25_SYSTEM_AUDIT_2_0.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/archive/2026-11-25_SYSTEM_AUDIT_2_0.md).
+**Date**: 2026-11-30  
+**Scope**: Remaining Post-Rollout Architectural Evolution, Scoring/Alpha Research, Simulation Speedups, Live Groww Hardening, Claude Audit/Suggestions Triage (`2026-11-28`), and Carried-Over Audit Remediation.  
+**Related Journals**: Daily live milestones live in [`TASKS_DONE.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/live/TASKS_DONE.md) (archived daily — `2026-11-25`..`2026-11-29` in [`2026-11-29_TASKS_DONE.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/archive/2026-11-29_TASKS_DONE.md)); pending `E10_W3_CAP3` out-of-sample protocol lives in [`EXPERIMENT_E10_W3_CAP3_OOS.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/live/EXPERIMENT_E10_W3_CAP3_OOS.md); archived source reviews in [`2026-11-28_CLAUDE_AUDIT.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/archive/2026-11-28_CLAUDE_AUDIT.md) & [`2026-11-28_CLAUDE_SUGGESTIONS.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/archive/2026-11-28_CLAUDE_SUGGESTIONS.md).
 
 ---
 
@@ -52,7 +52,7 @@ Many of the remaining structural, operational, simulation, and alpha improvement
 ### 6. Hardening the Test Suite & Eliminating Live Process Interference
 - **Hard Sandbox Guard in Production Constructors**: When `TRADING_TEST_MODE=1`, raise `RuntimeError` immediately if any test attempts to bind production `/tmp/*.ipc`, `shm_ohlc_221`, or `logs/active_positions.json`.
 - **Shared Isolated Test Fixture (`tests/helpers.py`) & `ResourceWarning` Purge**: Provide unique temp/IPC/`shm` fixtures and close all ZMQ sockets/contexts + file descriptors cleanly (specifically fixing the remaining `ResourceWarning: unclosed file '/tmp/test_scoring_shm.shm'` in [`test_scoring_engine_3_0.py`](file:///Users/yorha/Documents/Trading%20Stuff/tests/strategies/test_scoring_engine_3_0.py)).
-- **Expanded Test Coverage**: Add regression coverage for CLI `freeze`/`unfreeze`/`stop-live` flags, `MarketSchedule` runtime freeze, `CompositeTrack` sub-track recovery, and `MockGrowwGateway` fault injection.
+- **End-to-End Integration & Schema Coverage (`F8-01` / `S5-01`, `S5-02`, `S5-04`)**: Populate currently empty [`tests/integration/`](file:///Users/yorha/Documents/Trading%20Stuff/tests/integration/__init__.py) with a mock `FeedHandler -> CandleManager -> ScoringEngine3 -> RMSService -> PaperSuperstructure` pipeline test, add `ConfigManager` schema/type tests, add canonical candle-pattern regression fixtures for `ScoringEngine3`, and cover `freeze`/`unfreeze`/`stop-live`, `MarketSchedule` runtime freeze, `CompositeTrack` sub-track recovery, and `MockGrowwGateway` fault injection.
 
 ### 7. Ensure Forward `Nifty 50` & `India VIX` Recording in `equity_ticks.parquet`
 - **Observation (`2026-11-26`)**: Sessions from `2026-11-18` and `2026-11-26` contain the `215` F&O cash equities without `Nifty 50` (`NSE_INDEX:Nifty 50`), so Batch Regime analytics currently uses its self-contained 5m F&O synthetic basket + breadth classifier. Verify `NSE_INDEX:Nifty 50` (and India VIX if subscribed) flows cleanly through `TICK.EQ` into [`MarketRecorder`](file:///Users/yorha/Documents/Trading%20Stuff/core/recorder/market_recorder.py) so direct index overlay works automatically on future recordings.
@@ -63,6 +63,9 @@ Many of the remaining structural, operational, simulation, and alpha improvement
 
 Before allocating real capital to [`LiveSuperstructure`](file:///Users/yorha/Documents/Trading%20Stuff/execution/superstructures/live.py), fix and stress-test the remaining broker-layer hazards:
 
+0. **Mandatory Live Safety Guards (`F4-01`/`S1-01`, `S1-04`, `S1-03`)**:
+   - Keep `"enable_circuit_breaker": false` intentional for `paper`/`sim` runs (`strategies.json`), **but enforce `self.risk_mgr.enable_circuit_breaker = True` with a `CRITICAL` warning inside `LiveSuperstructure.__init__()`** so live trading never runs without a daily loss halt.
+   - Fail loudly (`RuntimeError`) in `LiveSuperstructure.__init__()` if `live_confirmed=True` and `self.groww_client is None`, and return an explicit error result in `submit_order()` if `groww_client` is missing rather than logging a synthetic fill.
 1. **Multi-Process State File Collision (Severe Architectural Risk)**: Under `runner.py start --mode live`, each track launches in its own OS process (`exec_live_<track>`), yet every `LiveSuperstructure` shares `logs/live_positions_state.json`, polls `reconcile_broker_positions()` against the same Groww account, and writes `logs/live_trades.csv` concurrently. Partition state per process or funnel all live broker calls through a single centralized **`GrowwOrderGateway`** ZeroMQ process.
 2. **Upstox Token vs Groww `trading_symbol` Mismatch**: Map Upstox numeric/exchange tokens (`NSE_FO|43210`) cleanly to verified Groww `trading_symbol` strings (`RELIANCE26NOV2500CE`) via `groww_instruments` validation at `prepare` step.
 3. **Verified Groww SDK Contract & API Limits**: Validate all `growwapi.GrowwAPI` signatures, enum values (`COMPLETE`, `OPEN`, `TRIGGER_PENDING`, etc.), and API rate limits against the installed SDK version.
@@ -81,7 +84,7 @@ Before allocating real capital to [`LiveSuperstructure`](file:///Users/yorha/Doc
 
 1. **2-Candle Contraction OLS Slope Clamping & VCP Compression Check**: In [`strategies/momentum/scoring_engine.py`](file:///Users/yorha/Documents/Trading%20Stuff/strategies/momentum/scoring_engine.py#L379-L422), 2-bar `np.polyfit` slopes can project triggers too loose or unreachable; clamp OLS slope `m <= 0` for bull flags (`>= 0` for bear flags) and gate contraction range vs ATR (`contr_range <= 0.8 * ATR`).
 2. **Configurable Timeframe Beyond 5m (`300.0`s)**: Parameterize hardcoded `300.0` divisors (`scoring_engine.py:387,430,484`) via config/macro `BAR_DURATION_SEC` to support 3m / 5m / 15m A/B tests.
-3. **Opening Gap vs Continuous Bar Contamination (`bar_idx == 0`)**: Separate opening `09:15–09:20` bar baseline volume & guard `ATR` against overnight auction gap distortions.
+3. **Opening Gap vs Continuous Bar Contamination (`bar_idx == 0`) & Early `ATR == 0` Guard (`S4-05`)**: Separate opening `09:15–09:20` bar baseline volume, guard `ATR` against overnight auction gap distortions, and evaluate skipping `bar_idx < 3` when `atr == 0.0` instead of falling back to `max(1.0, H - L)`.
 
 ### B. New Alpha Strategies Backtestable Against Our 12+ Recorded Parquet Sessions (`2026-11-09` to `2026-11-26`)
 1. **Midday VWAP Mean-Reversion / Exhaustion Fade (`11:30–13:30` Specialist)**: Fade extreme VWAP extensions (`> 1.8 sigma` / `2.5 * ATR`) showing climactic volume (`rVOL >= 2.5x`) and anti-CLV wick rejection during `CHOPPY_RANGE` regimes on `ITM1` options.
@@ -110,17 +113,58 @@ Before allocating real capital to [`LiveSuperstructure`](file:///Users/yorha/Doc
 ### 4. Canonical Shared Helpers, Exception Hygiene & Modular `cli/`
 - **Single Canonical Strike Resolver (`common/options/strike_resolver.py`)**: Deduplicate strike lookup/liquidity gates across `RMSService` and `ColumnarSimEngine` with strict zero-fabrication enforcement.
 - **Single Canonical Journal Reader (`common/journals/reader.py`)**: Unify journal folding across `BaseSuperstructure`, `LiveService`, `HistoricalService`, and `runner.py report`.
-- **Eliminate Silent `except Exception: pass` Handlers**: Audit and replace silent passes with rate-limited structured logging and atomic per-component health/drop counters exposed in the Web UI Admin Health panel.
+- **Promote Private Factory Helpers & Shared `SimDiskCache` Read Locking (`F8-03`/`S5-03`, `F5-02`)**: Expose public `get_enabled_tracks_spec`, `get_momentum_config`, and `parse_composition` in [`factory.py`](file:///Users/yorha/Documents/Trading%20Stuff/common/tracks/factory.py) for `sim_disk_cache.py`, and acquire shared `fcntl.flock(LOCK_SH)` around `.dat` slot reads alongside `LOCK_EX` writes.
+- **Core Feed, CandleManager, RMS & Startup Safety (`F1-02`/`S1-05`, `F2-01..04`, `F3-03..04`, `F7-01..02`)**:
+  - `FeedHandler`: write `mode: "poll"` into `feed_status_file` when `_run_poll_stream()` activates, add per-connection reconnect jitter/stagger (`S1-05`), make auth retry backoff config-driven (`F7-04`), and warn cleanly if `fcntl` is unavailable (`F8-05`).
+  - `CandleManager`: add `zmq.RCVHWM = 200000` on `feed_equity.ipc` SUB (`F2-02`), guard/warn on `len(symbol_to_index) != NUM_SYMBOLS` (`F2-04`/`S1-06`), warn if `data/index/index.json` `mtime` advances mid-session (`F2-01`/`S2-03`), and log resolved `abspath` for data files at startup (`F2-03`/`S3-04`).
+  - `RMSService`: persist `_daily_symbol_counts` across mid-session restarts (`logs/rms_daily_counts_<date>.json`, `F3-03`/`S1-02`), and roll Thursday `get_current_expiry_tag()` to next week after `15:30` IST (`F3-04`/`S2-02`).
+  - Config & Ops: add `ConfigManager.validate()` startup check (`S1-03`/`F7-02`), warn when `authkey` uses `system.json` fallback without `TRADING_IPC_AUTHKEY` (`F7-01`), add `runner.py check` + `/api/health/readiness` (`S3-01`), auto-evict dead PIDs from `logs/pids.json` (`F7-05`/`S3-02`), and batch SHM signal reads of `pids.json` (`S4-02`).
+- **Web Async, UI Telemetry & History Persistence (`F6-01..05`, `S3-03`, `S3-05..06`, `S6-02`)**:
+  - Run `HealthService._query_ps_metrics()` via `asyncio.to_thread()` / TTL cache (`F6-01`/`S4-01`) and expose SHM-not-ready state in `AlertService` (`F6-05`).
+  - Guard `/api/live/ws` against overlapping broadcasts (`F6-03`), add size+mtime check (`F6-02`) and `quote_age_sec` staleness badges in `LiveService` (`S3-03`), show Admin freeze duration (`since_ts`, `S3-05`), bound/persist `SimulationService.runs_history` cleanly (`F6-04`/`S3-06`), and optionally add `/api/health/topology` SVG graph (`S6-02`).
+- **Eliminate Silent `except Exception: pass` Handlers & Extract `ipc_utils.py` (`S6-04`)**: Audit and replace silent passes with rate-limited structured logging + atomic per-component health counters, and centralize `cleanup_stale_ipc_sockets()` into `core/common/ipc_utils.py`.
 - **Modular `cli/` Package & Macro Constants**: Split `runner.py` commands into `cli/` submodules shared with Web UI Tasks/Admin, hoist remaining domain magic constants (`300.0` in `scoring_engine.py`, `0.05` tick size) to top-level `UPPER_CASE` module macros or `ConfigManager` (charge defaults hoisted to [`core/common/charges.py`](file:///Users/yorha/Documents/Trading%20Stuff/core/common/charges.py)).
 
 ---
 
 ## Part 5 — Carryover Items from Archived Audit (`2026-11-25_SYSTEM_AUDIT_2_0.md`)
 
-All `CRIT-01..05`, `HIGH-01..07`, and most `MED` items from [`2026-11-25_SYSTEM_AUDIT_2_0.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/archive/2026-11-25_SYSTEM_AUDIT_2_0.md) were resolved and logged in [`TASKS_DONE.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/live/TASKS_DONE.md). Only these targeted low/medium items remain:
+All `CRIT-01..05`, `HIGH-01..07`, and most `MED` items from [`2026-11-25_SYSTEM_AUDIT_2_0.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/archive/2026-11-25_SYSTEM_AUDIT_2_0.md) were resolved and logged in [`2026-11-29_TASKS_DONE.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/archive/2026-11-29_TASKS_DONE.md). Only these targeted low/medium items remain:
 
 | ID | Component | Location | Remaining Action |
 |---|---|---|---|
 | **MED-03 (p4)** | `QuotesBroker` | [`core/quotes/quotes_broker.py:61`](file:///Users/yorha/Documents/Trading%20Stuff/core/quotes/quotes_broker.py#L61) | Prune evicted / stale option tokens from `self._lvc` periodically so dict cardinality stays bounded across dynamic strike rolls. |
 | **MED-09 (rem)** | `CandleService` & `LiveService` | [`candle_service.py:55`](file:///Users/yorha/Documents/Trading%20Stuff/web/candle_service.py#L55), [`live_service.py:49`](file:///Users/yorha/Documents/Trading%20Stuff/web/live_service.py#L49) | Tighten `CandleService` `token OR symbol` filter precedence (`token` match first, fallback `symbol`) and make `LiveService.start()` idempotent if called twice. |
 | **DEAD-002..003** | `FeedHandler` | [`core/feed/feed_handler.py`](file:///Users/yorha/Documents/Trading%20Stuff/core/feed/feed_handler.py) | Prune unused imports/helpers left after dual-WebSocket migration (`_active_ws` removed; `_run_poll_stream` intentionally retained for `allow_rest_fallback`). |
+
+---
+
+## Part 6 — Triage of `CLAUDE_AUDIT.md` & `CLAUDE_SUGGESTIONS.md` (`2026-11-28` Review)
+
+Codebase verification (`2026-11-30`) against archived [`2026-11-28_CLAUDE_AUDIT.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/archive/2026-11-28_CLAUDE_AUDIT.md) and [`2026-11-28_CLAUDE_SUGGESTIONS.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/archive/2026-11-28_CLAUDE_SUGGESTIONS.md):
+
+### A. Misunderstandings, False Alarms & Intentionally Rejected Items (Excluded)
+| ID | Claim in Claude Review | Verification / Disposition |
+|---|---|---|
+| **F5-01 / S2-01** | Seed `random` deterministically for `paper_delayed` fill latency | **Rejected by design (`2026-11-29`)**: delayed execution intentionally uses unseeded OS entropy (`random.SystemRandom()`) in [`columnar_sim_engine.py`](file:///Users/yorha/Documents/Trading%20Stuff/simulation/columnar_sim_engine.py) and [`delayed.py`](file:///Users/yorha/Documents/Trading%20Stuff/execution/superstructures/delayed.py); repeatable UI comparisons use `SimDiskCache` + **Cold: Paper Delayed**. |
+| **S4-03** | `QuotesBroker` publishes `QUOTE.EQ.<token>` for all 221 underlyings regardless of subscriptions | **False alarm**: [`QuotesBroker.on_tick()`](file:///Users/yorha/Documents/Trading%20Stuff/core/quotes/quotes_broker.py#L158-L176) already gates both equity and option `QUOTE.*` broadcasts strictly on `tok in self.subscribed_tokens`. |
+| **F4-04 / S2-04** | `AdaptiveRegime` might remap strikes mid-trade | **Misunderstanding**: `BaseTrack.on_opportunity()` binds option `token` once at entry and locks `trade.metadata["regime_phase"]` at entry; `evaluate_exit_rules()` never switches strikes mid-trade. |
+| **F8-04** | `ps -o pid=,pcpu=,rss=,etime=,stat=` silently fails on macOS | **False alarm**: that `ps` flag format in `HealthService._query_ps_metrics()` is POSIX/macOS-compatible (only moving `subprocess.run` off the async loop in `F6-01`/`S4-01` is needed). |
+| **F4-05** | `OpeningThrust` cutoff might book `0.0` exit price | Already uses live/heartbeat `bid` / `trade.current_bid` (`zero-fabrication` invariant intentional; zero-bid fallback to LTP is explicitly forbidden). |
+
+### B. Already Covered / Resolved in Current Codebase
+| ID | Item | Where Already Covered |
+|---|---|---|
+| **F3-02 / F8-02** | Scoring config (`15s`, `0.25`, `0.0045`) & `time.sleep(0.005)` | Verified in `ScoringEngine3` & synced in [`SCORING_ENGINE_3_0.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/sys/SCORING_ENGINE_3_0.md). |
+| **F4-03** | `QuotesBroker` XPUB/ROUTER HWMs | Verified `SNDHWM=200,000` / `100,000` in [`quotes_broker.py`](file:///Users/yorha/Documents/Trading%20Stuff/core/quotes/quotes_broker.py). |
+| **F5-03** | Risk parameters missing from `SimDiskCache` key | Already hashed inside `_normalize_global_settings_for_mode()` in [`sim_disk_cache.py`](file:///Users/yorha/Documents/Trading%20Stuff/web/sim_disk_cache.py#L187-L191). |
+| **F5-04** | `shm_sim_ohlc` not PID-scoped | Already PID-scoped (`shm_sim_ohlc_{os.getpid()}`) in [`simulation_service.py`](file:///Users/yorha/Documents/Trading%20Stuff/web/simulation_service.py#L948). |
+| **S1-07** | `ProtectedPositionRegistry` stale cross-day cleanup | Already implemented via `_is_position_active_today()` in [`position_registry.py`](file:///Users/yorha/Documents/Trading%20Stuff/core/feed/position_registry.py). |
+| **S2-05** | `min_pole_pct` parameter in `ScoringEngine3` | Already implemented on `ScoringEngine3` (`self.min_pole_pct`). |
+| **S4-04** | Options indexing optimization in `ColumnarSimEngine` | Superseded by Part 4 Item #2 (single-sort flat NumPy arrays + 5 binary searches). |
+| **S6-01** | Rename `Claude audit.md` → `CLAUDE_AUDIT.md` | File already renamed on disk. |
+
+### C. Verified Genuine Gaps Promoted into Roadmap Above
+- **Live Safety (`Part 2 #0`, `Part 4 #4`)**: `F4-01`/`S1-01` (force `enable_circuit_breaker=True` in `LiveSuperstructure.__init__`), `S1-04` (fail loudly if `GrowwAPI` is `None` when `live_confirmed=True`), `F7-01` (warn on plaintext `authkey` fallback), `F7-02`/`S1-03` (`ConfigManager.validate()`), `F3-03`/`S1-02` (persist `RMSService._daily_symbol_counts`), `F3-04`/`S2-02` (Thursday post-`15:30` expiry tag rollover).
+- **Testing & Hygiene (`Part 1 #6`, `Part 4 #4`)**: `F8-01`/`S5-01` (`tests/integration/test_integration_pipeline.py`), `S5-02`/`S5-04` (config schema & scoring candle-fixture tests), `F8-03`/`S5-03` (promote private `factory.py` helpers for `sim_disk_cache.py`), `F5-02` (shared read lock on `SimDiskCache.get()`), `S6-04` (`core/common/ipc_utils.py`).
+- **Core Feed/SHM & Web Observability (`Part 3`, `Part 4 #4`)**: `F1-02`/`S1-05`/`F7-04`/`F8-05`, `F2-01..04`/`S1-06`/`S2-03`/`S3-04`, `S4-02`, `S4-05`, `F6-01..05`/`S3-01..03`/`S3-05..06`/`F7-05`/`S6-02`.
