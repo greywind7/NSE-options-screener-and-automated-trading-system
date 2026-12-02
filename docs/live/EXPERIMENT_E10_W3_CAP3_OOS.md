@@ -4,8 +4,9 @@
 **Last Updated**: 2026-11-28 (Refreshed with Tick-Level Scoring & Manifest Parity across `Nov 16–27`)  
 **Milestone**: Re-run the full evaluation suite across `+8` new recorded trading sessions (`OOS`) to confirm out-of-sample stability of `E10_W3_CAP3` vs baseline/alternative variants.  
 **Latest Report (`Nov 16–27`, 9 Sessions, 51 Experiments)**: [`SIMULATION_HYPOTHESIS_REPORT.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/live/SIMULATION_HYPOTHESIS_REPORT.md)  
-**Saved Pre-Parity 8-Day Snapshot (`Nov 16–26`, 45 Experiments)**: [`docs/live/experiments/nov16_26_45exp/`](file:///Users/yorha/Documents/Trading%20Stuff/docs/live/experiments/nov16_26_45exp)  
-**Saved Tick-Parity 9-Day Snapshot (`Nov 16–27`, 51 Experiments)**: [`docs/live/experiments/nov16_27_51exp_tick/`](file:///Users/yorha/Documents/Trading%20Stuff/docs/live/experiments/nov16_27_51exp_tick)  
+**Saved Pre-Parity 8-Day Snapshot (`Nov 16–26`, 45 Experiments)**: [`data/experiments/nov16_26_45exp/`](file:///Users/yorha/Documents/Trading%20Stuff/data/experiments/nov16_26_45exp)  
+**Saved Tick-Parity 9-Day Snapshot (`Nov 16–27`, 51 Experiments)**: [`data/experiments/nov16_27_51exp_tick/`](file:///Users/yorha/Documents/Trading%20Stuff/data/experiments/nov16_27_51exp_tick)  
+**Saved Statutory-Charge + Runner 11-Day Snapshot (`Nov 16–Dec 1`, 51 Experiments)**: [`data/experiments/nov16_dec01_51exp_charges_runners/`](file:///Users/yorha/Documents/Trading%20Stuff/data/experiments/nov16_dec01_51exp_charges_runners)  
 **Production Rollout Details**: Logged in [`TASKS_DONE.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/live/TASKS_DONE.md#2026-11-26--e10_w3_cap3-promotion-track-retirement--docs-reorganization-0478643)
 
 ---
@@ -24,19 +25,19 @@
 
 ## 2. Out-of-Sample Re-Run Procedure (After `+8` New Trading Days)
 
-Do **not** overwrite [`docs/live/experiments/nov16_26_45exp/`](file:///Users/yorha/Documents/Trading%20Stuff/docs/live/experiments/nov16_26_45exp) or [`docs/live/experiments/nov16_27_51exp_tick/`](file:///Users/yorha/Documents/Trading%20Stuff/docs/live/experiments/nov16_27_51exp_tick). Once 8 new clean recorded sessions exist under `recordings/`, write the out-of-sample run into a dedicated directory and report:
+Do **not** overwrite [`data/experiments/nov16_26_45exp/`](file:///Users/yorha/Documents/Trading%20Stuff/data/experiments/nov16_26_45exp) or [`data/experiments/nov16_27_51exp_tick/`](file:///Users/yorha/Documents/Trading%20Stuff/data/experiments/nov16_27_51exp_tick). Once 8 new clean recorded sessions exist under `recordings/`, write the out-of-sample run into a dedicated directory and report:
 
 ```bash
 # 1. Execute all 51 experiments on the next 8 clean recorded dates
 SIM45_DATES="2026-11-28,2026-12-01,..." \
 SIM45_CACHE_DIR="data/sim51_oos_cache" \
-SIM45_RESULTS_DIR="docs/live/experiments/oos_next8_51exp" \
+SIM45_RESULTS_DIR="data/experiments/oos_next8_51exp" \
 SIM45_REPORT_PATH="docs/live/SIMULATION_HYPOTHESIS_REPORT_OOS.md" \
   .venv/bin/python scripts/run_45_experiments.py all 3 5
 
 # 2. Generate formatted OOS hypothesis report
 SIM45_DATES="2026-11-28,2026-12-01,..." \
-SIM45_RESULTS_DIR="docs/live/experiments/oos_next8_51exp" \
+SIM45_RESULTS_DIR="data/experiments/oos_next8_51exp" \
 SIM45_REPORT_PATH="docs/live/SIMULATION_HYPOTHESIS_REPORT_OOS.md" \
   .venv/bin/python scripts/generate_full_report_45.py
 ```

@@ -15,3 +15,11 @@ Living log for the **current day** (`2026-11-30`). At the end of each day (or st
   - Promoted all genuine remaining safety, resilience, testing, core-feed, and UI observability items into [`IMPROVEMENTS.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/live/IMPROVEMENTS.md) (Part 6 + integrated Parts 1–4 roadmap).
 - **Daily Journal Archival Workflow**:
   - Archived `2026-11-25`–`2026-11-29` entries to [`docs/archive/2026-11-29_TASKS_DONE.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/archive/2026-11-29_TASKS_DONE.md) and initialized the daily [`docs/live/TASKS_DONE.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/live/TASKS_DONE.md) log.
+
+---
+
+## 2026-12-02 — 51-Experiment Re-Run Under Statutory Charges & Uncapped Runners (`Nov 16 – Dec 01`)
+
+- **Post-Expiry (`Nov 25 – Dec 01`, 5d) vs Pre-Expiry (`Nov 16 – 23`, 6d) Split Study ([`scripts/run_45_experiments.py`](file:///Users/yorha/Documents/Trading%20Stuff/scripts/run_45_experiments.py), [`scripts/analyze_45_results.py`](file:///Users/yorha/Documents/Trading%20Stuff/scripts/analyze_45_results.py), [`scripts/generate_full_report_45.py`](file:///Users/yorha/Documents/Trading%20Stuff/scripts/generate_full_report_45.py))**:
+  - Built Phase 1 bundles for `2026-11-30` (`614` H0 opps) and `2026-12-01` (`604` H0 opps) and re-ran all `51` variants × `11` sessions across the active `23`-track ensemble (`9 v1` + `14 v2`, including `7 *_runner` tracks + `600s` stale-ratchet timer) using canonical `((₹20 + ₹20) + 0.23% sell) × 118% GST` charges and unseeded `SystemRandom` delayed fills ([`data/experiments/nov16_dec01_51exp_charges_runners/`](file:///Users/yorha/Documents/Trading%20Stuff/data/experiments/nov16_dec01_51exp_charges_runners)).
+  - Moved all experiment JSON snapshots from `docs/live/experiments/` to [`data/experiments/`](file:///Users/yorha/Documents/Trading%20Stuff/data/experiments), archived the prior pre-charge 9-day report to [`2026-11-28_SIMULATION_HYPOTHESIS_REPORT.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/archive/2026-11-28_SIMULATION_HYPOTHESIS_REPORT.md), and generated the updated Post-Expiry ranked report in [`SIMULATION_HYPOTHESIS_REPORT.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/live/SIMULATION_HYPOTHESIS_REPORT.md).

@@ -57,11 +57,13 @@ _DEFAULT_CLEAN_DATES = [
     "2026-11-25",
     "2026-11-26",
     "2026-11-27",
+    "2026-11-30",
+    "2026-12-01",
 ]
 
 CLEAN_DATES = [d.strip() for d in os.environ.get("SIM45_DATES", "").split(",") if d.strip()] or _DEFAULT_CLEAN_DATES
 CACHE_DIR = os.environ.get("SIM45_CACHE_DIR") or os.path.join(ROOT_DIR, "data", "sim51_tick_cache")
-RESULTS_DIR = os.environ.get("SIM45_RESULTS_DIR") or os.path.join(ROOT_DIR, "docs", "live", "experiments", "nov16_27_51exp_tick")
+RESULTS_DIR = os.environ.get("SIM45_RESULTS_DIR") or os.path.join(ROOT_DIR, "data", "experiments", "nov16_dec01_51exp_charges_runners")
 os.makedirs(CACHE_DIR, exist_ok=True)
 os.makedirs(RESULTS_DIR, exist_ok=True)
 
@@ -902,7 +904,6 @@ def _apply_exp_filters_to_opp(
 
 def run_single_experiment_day(bundle: Dict[str, Any], exp: ExpConfig, modes: List[str] = ["paper", "paper_delayed"]) -> Dict[str, Any]:
     """Phase 2: Event-driven tick-by-tick simulation using cached options_by_token + eq_by_sym + opps."""
-    random.seed(42)  # Deterministic delayed noise per day+exp
     options_by_token = bundle["options_by_token"]
     eq_by_sym = bundle["eq_by_sym"]
     raw_opps = bundle["opps_by_spec"][exp.scoring.key]
