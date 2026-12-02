@@ -57,6 +57,13 @@ Many of the remaining structural, operational, simulation, and alpha improvement
 ### 7. Ensure Forward `Nifty 50` & `India VIX` Recording in `equity_ticks.parquet`
 - **Observation (`2026-11-26`)**: Sessions from `2026-11-18` and `2026-11-26` contain the `215` F&O cash equities without `Nifty 50` (`NSE_INDEX:Nifty 50`), so Batch Regime analytics currently uses its self-contained 5m F&O synthetic basket + breadth classifier. Verify `NSE_INDEX:Nifty 50` (and India VIX if subscribed) flows cleanly through `TICK.EQ` into [`MarketRecorder`](file:///Users/yorha/Documents/Trading%20Stuff/core/recorder/market_recorder.py) so direct index overlay works automatically on future recordings.
 
+### 8. Delayed Mode Execution Parity: Signal-Anchored Targets vs. Fill-Anchored Stop-Losses
+- **Verified Gap (`2026-12-02`)**: Currently [`BaseTrack.on_order_result()`](file:///Users/yorha/Documents/Trading%20Stuff/common/tracks/base_track.py#L622-L643) overwrites **both** `trade.target_price` (`result.fill_price * (1 + t_pct)`) and `trade.stop_loss` (`result.fill_price * (1 - s_pct)`) off the delayed fill price. Likewise, [`FastMomentumTrack.evaluate_exit_rules()`](file:///Users/yorha/Documents/Trading%20Stuff/common/tracks/fast_momentum.py#L64) decays `target_price` from updated `trade.entry_price`, and [`ColumnarSimEngine._run_direct_option_simulation()`](file:///Users/yorha/Documents/Trading%20Stuff/simulation/columnar_sim_engine.py#L1294-L1295) computes `target_d` off `delayed_ask`.
+- **Target Design**:
+  1. Keep `trade.target_price` anchored to the **initial signal-time Ask** (`trade.entry_ask * (1.0 + t_pct)`, with `FastMomentum` time decay anchored consistently to signal expected peak) while anchoring `trade.stop_loss` strictly to **`result.fill_price * (1.0 - s_pct)`** (actual fill slippage exposure).
+  2. Add a **stale-chase guard** for `paper_delayed` / `live` fills: if fill slippage consumes too much of the remaining move (`fill_price >= signal_target` or remaining `(signal_target - fill_price) / fill_price` falls below a charge-covering minimum buffer), reject/abort chasing instead of entering a negative-EV trade.
+  3. Audit `BaseTrack.exit_trade()` capital release alongside `DelayedSuperstructure` `capital_delta` commits (`trade.entry_ask` vs actual `fill_price * quantity` committed).
+
 ---
 
 ## Part 2 — Groww Live Execution Audit & Mock Broker Sandbox
