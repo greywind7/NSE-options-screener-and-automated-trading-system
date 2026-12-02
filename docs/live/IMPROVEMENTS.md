@@ -155,7 +155,7 @@ Codebase verification (`2026-11-30`) against archived [`2026-11-28_CLAUDE_AUDIT.
 ### B. Already Covered / Resolved in Current Codebase
 | ID | Item | Where Already Covered |
 |---|---|---|
-| **F3-02 / F8-02** | Scoring config (`15s`, `0.25`, `0.0045`) & `time.sleep(0.005)` | Verified in `ScoringEngine3` & synced in [`SCORING_ENGINE_3_0.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/sys/SCORING_ENGINE_3_0.md). |
+| **F3-02 / F8-02** | Scoring config (`15s`, `0.25`, `0.0045`) & `time.sleep(0.005)` | Verified in `ScoringEngine3` & synced in [`SCORING_ENGINE_3_1.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/sys/SCORING_ENGINE_3_1.md). |
 | **F4-03** | `QuotesBroker` XPUB/ROUTER HWMs | Verified `SNDHWM=200,000` / `100,000` in [`quotes_broker.py`](file:///Users/yorha/Documents/Trading%20Stuff/core/quotes/quotes_broker.py). |
 | **F5-03** | Risk parameters missing from `SimDiskCache` key | Already hashed inside `_normalize_global_settings_for_mode()` in [`sim_disk_cache.py`](file:///Users/yorha/Documents/Trading%20Stuff/web/sim_disk_cache.py#L187-L191). |
 | **F5-04** | `shm_sim_ohlc` not PID-scoped | Already PID-scoped (`shm_sim_ohlc_{os.getpid()}`) in [`simulation_service.py`](file:///Users/yorha/Documents/Trading%20Stuff/web/simulation_service.py#L948). |

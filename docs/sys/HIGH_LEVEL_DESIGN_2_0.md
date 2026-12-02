@@ -3,7 +3,7 @@
 > **Document Type**: High-Level System Architecture & Operational Guide  
 > **Version**: 2.1 (Distributed Multi-Process, POSIX/mmap SHM, ZeroMQ IPC, Core-Decoupled RMS, Web Control Plane & Sim Disk Cache)  
 > **Last Updated**: 2026-11-28 | **Status**: Active Source-of-Truth Specification  
-> **Companion Specs**: [`LOW_LEVEL_DESIGN_2_0.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/sys/LOW_LEVEL_DESIGN_2_0.md) | [`SCORING_ENGINE_3_0.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/sys/SCORING_ENGINE_3_0.md) | [`EXECUTION_TRACKS.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/sys/EXECUTION_TRACKS.md) | [`WEB_VIEW_FLOW.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/sys/WEB_VIEW_FLOW.md)  
+> **Companion Specs**: [`LOW_LEVEL_DESIGN_2_0.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/sys/LOW_LEVEL_DESIGN_2_0.md) | [`SCORING_ENGINE_3_1.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/sys/SCORING_ENGINE_3_1.md) | [`EXECUTION_TRACKS.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/sys/EXECUTION_TRACKS.md) | [`WEB_VIEW_FLOW.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/sys/WEB_VIEW_FLOW.md)  
 > **Archived ADRs**: [`2026-11-28_ADR_SPEC_2_0.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/archive/2026-11-28_ADR_SPEC_2_0.md) | **Roadmap / Done**: [`IMPROVEMENTS.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/live/IMPROVEMENTS.md), [`TASKS_DONE.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/live/TASKS_DONE.md)
 
 ---
@@ -97,7 +97,7 @@ Trading Stuff/
 │   ├── system.json                       # IPC socket URLs, buffer sizes, SHM parameters, log thresholds
 │   ├── instruments.json                  # Exchange filters, WS shard caps, manifest/filtered paths
 │   ├── execution.json                    # paper, paper_delayed, sim, live (Groww) parameters & freeze times
-│   ├── strategies.json                   # Scoring Engine 3.0 (E10_W3_CAP3), option_convexity_scaling, risk gates
+│   ├── strategies.json                   # Scoring Engine 3.1 (E10_W3_CAP3), option_convexity_scaling, risk gates
 │   └── tracks/
 │       ├── default.json                  # Active 23-track ensemble (9 v1 + 14 v2 tracks incl. 7 *_runner twins)
 │       ├── v1.json                       # 9 active v1 tracks (fast_momentum, trend_pullback, trend_pullback_runner)
@@ -153,7 +153,7 @@ Trading Stuff/
 │   └── journal/                          # Session trade journals (journal_<mode>_<track>.jsonl + quarantined_legacy_trades.jsonl)
 ├── cache/simulations/                    # Per-date append-only fixed-slot binary caches (*.dat & *.idx.json)
 ├── docs/
-│   ├── sys/                              # Source-of-truth HLD, LLD, Scoring 3.0, Execution Tracks, Web View Flow
+│   ├── sys/                              # Source-of-truth HLD, LLD, Scoring 3.1, Execution Tracks, Web View Flow
 │   ├── live/                             # TASKS_DONE.md, IMPROVEMENTS.md, benchmarks & empirical studies
 │   └── archive/                          # ADRs, historical evolution docs & superseded audits
 └── tests/                                # Automated unittest suites across 28 test files (171 tests)
@@ -182,8 +182,8 @@ Trading Stuff/
 
 ## 4. Alpha Detection, Execution Tracks & Risk Governance
 
-### 4.1 Scoring Engine 3.0 (`E10_W3_CAP3`)
-- Full quantitative rules live in [`SCORING_ENGINE_3_0.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/sys/SCORING_ENGINE_3_0.md).
+### 4.1 Scoring Engine 3.1 (`E10_W3_CAP3`)
+- Full quantitative rules live in [`SCORING_ENGINE_3_1.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/sys/SCORING_ENGINE_3_1.md).
 - Operates a 200 Hz lock-free spin-loop over `shm_ohlc_221` evaluating two binary price-action archetypes:
   1. **Structured Flag Breakout / Breakdown**: 1–3 bar impulsive pole + 2–5 bar tight consolidation (50% retracement invariant tested first, top-25% pole height zone buffer) breaking OLS resistance/support with $\text{RoV} \ge 2.0\times$ and $\text{CLV} \ge 0.75$.
   2. **Pure 3-Candle Impulse**: Directional breakout beyond the 3-bar extreme with $\ge 0.45\%$ 3-bar expansion, minimum 15s candle dwell time (`min_candle_elapsed_sec = 15.0`), $\text{rVOL} \ge 2.0\times$, and $\text{CLV} \ge 0.75$.

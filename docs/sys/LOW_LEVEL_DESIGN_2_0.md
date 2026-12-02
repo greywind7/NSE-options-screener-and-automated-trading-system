@@ -1,10 +1,10 @@
 # Low-Level Design (LLD) Specification 2.0: Modular Distributed Trading Engine
 
 > **Document Type**: Low-Level Engineering & Implementation Specification  
-> **Version**: 2.1 (Distributed Multi-Process, Core-Decoupled RMS, Scoring Engine 3.0 & Sim Disk Cache)  
+> **Version**: 2.1 (Distributed Multi-Process, Core-Decoupled RMS, Scoring Engine 3.1 & Sim Disk Cache)  
 > **Status**: Active Implementation Specification  
 > **Master HLD**: [`HIGH_LEVEL_DESIGN_2_0.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/sys/HIGH_LEVEL_DESIGN_2_0.md)  
-> **Signal & Track Specs**: [`SCORING_ENGINE_3_0.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/sys/SCORING_ENGINE_3_0.md) | [`EXECUTION_TRACKS.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/sys/EXECUTION_TRACKS.md) | [`WEB_VIEW_FLOW.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/sys/WEB_VIEW_FLOW.md)  
+> **Signal & Track Specs**: [`SCORING_ENGINE_3_1.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/sys/SCORING_ENGINE_3_1.md) | [`EXECUTION_TRACKS.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/sys/EXECUTION_TRACKS.md) | [`WEB_VIEW_FLOW.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/sys/WEB_VIEW_FLOW.md)  
 > **Last Updated**: 2026-11-28 | **Archived ADRs / Audits**: [`2026-11-28_ADR_SPEC_2_0.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/archive/2026-11-28_ADR_SPEC_2_0.md), [`2026-11-25_SYSTEM_AUDIT_2_0.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/archive/2026-11-25_SYSTEM_AUDIT_2_0.md)
 
 ---
@@ -35,7 +35,7 @@ flowchart TD
     end
 
     subgraph SignalRisk ["Signal & Risk Tier"]
-        SHM -->|"Microsecond Spin-Loop (< 2 us)"| ScoringEng["Scoring Engine 3.0 Process"]
+        SHM -->|"Microsecond Spin-Loop (< 2 us)"| ScoringEng["Scoring Engine 3.1 Process"]
         ScoringEng -->|"PUB: scoring_alerts_pub.ipc"| ZMQ_ALERTS[("ZeroMQ Alerts PUB/SUB")]
 
         ZMQ_ALERTS --> RMS["Core RMS & Option Resolver Process"]
@@ -500,7 +500,7 @@ class QuotesBroker:
 
 ---
 
-### 4.4 Scoring Engine 3.0 (`strategies/momentum/scoring_engine.py`)
+### 4.4 Scoring Engine 3.1 (`strategies/momentum/scoring_engine.py`)
 - **Objective**: Sub-microsecond spin-loop scanning `shm_ohlc_221` for all 221 symbols, applying early exits, evaluating Flag Breakouts (50% retracement guard) and Pure 3-Candle Impulses, and pushing sorted actionable candidates to RMS.
 
 ```mermaid
@@ -764,7 +764,7 @@ To prevent any regression against the verified baseline code while maintaining c
 ┌────────────────────────────────────────────────────────────────────────────────────────────────────────┐
 │ TRADING ENGINE 2.0 LIVE TELEMETRY | UNIVERSE: 221 F&O | MODES: [PAPER, DELAYED, LIVE] | TIME: 10:15:32  │
 ├────────────────────────────────────────────────────────────────────────────────────────────────────────┤
-│ 🚨 ACTIVE BREAKOUT ALERTS (from Scoring Engine 3.0 via RMS)                                            │
+│ 🚨 ACTIVE BREAKOUT ALERTS (from Scoring Engine 3.1 via RMS)                                            │
 │ Symbol     | Direction | Archetype Flag       | Spot Price | rVOL  | Created  | Elapsed | Available Strikes │
 │ TATAMOTORS | BULL      | FLAG_BULL_BREAKOUT   | 685.20     | 3.42x | 10:14:30 | 01m 02s | CE: 680, 685, 690 │
 │ BOSCHLTD   | BEAR      | PURE_BEAR_BREAKDOWN  | 49210.00   | 2.81x | 10:15:05 | 00m 27s | PE: 49500, 49000  │
@@ -869,6 +869,6 @@ tests/
 
 ## 8. Implementation Status & Verification
 
-Architecture 2.1, Scoring Engine 3.0 (`E10_W3_CAP3`), Core-Decoupled RMS, composite `origin_track` recovery/quarantine, proportional option convexity scaling, 21 active default tracks (including `volatility_expansion_ratchet` and `adaptive_regime_ratchet`), Signal-driven SHM lifecycle, IST logging, Admin/Health Web UI panels, and fixed-slot `SimDiskCache` are all implemented and verified (`171/171` passing tests). Ongoing enhancements and live-execution hardening live in [`IMPROVEMENTS.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/live/IMPROVEMENTS.md).
+Architecture 2.1, Scoring Engine 3.1 (`E10_W3_CAP3`), Core-Decoupled RMS, composite `origin_track` recovery/quarantine, proportional option convexity scaling, 21 active default tracks (including `volatility_expansion_ratchet` and `adaptive_regime_ratchet`), Signal-driven SHM lifecycle, IST logging, Admin/Health Web UI panels, and fixed-slot `SimDiskCache` are all implemented and verified (`171/171` passing tests). Ongoing enhancements and live-execution hardening live in [`IMPROVEMENTS.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/live/IMPROVEMENTS.md).
 
 

@@ -1,4 +1,7 @@
-# Follow-Up Experiment: `E10_W3_CAP3` 8-Day Out-of-Sample Validation
+# Follow-Up Experiment: `E10_W3_CAP3` 8-Day Out-of-Sample Validation *(RETIRED)*
+
+> [!NOTE]
+> **Retired Experiment Runbook (`2026-12-02`):** The `45 / 51`-track experiment series has been formally retired after completing the 11-session statutory-charge + Pre/Post-Expiry split (`Nov 16 – Dec 01`). All durable empirical findings are consolidated in [`EXPERIMENT_45_51_LEGACY_SUMMARY.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/live/EXPERIMENT_45_51_LEGACY_SUMMARY.md) and [`SCORING_ENGINE_3_1.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/sys/SCORING_ENGINE_3_1.md).
 
 **Date Created**: 2026-11-26  
 **Last Updated**: 2026-11-28 (Refreshed with Tick-Level Scoring & Manifest Parity across `Nov 16–27`)  

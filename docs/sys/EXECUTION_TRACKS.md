@@ -15,13 +15,13 @@ In the Antigravity architecture, **signal generation** and **trade execution** a
 
 ```mermaid
 flowchart LR
-    A["CandleManager\n(SHM / Seqlock)"] --> B["Scoring Engine 3.0\n(Pole & Flag Edge)"]
+    A["CandleManager\n(SHM / Seqlock)"] --> B["Scoring Engine 3.1\n(Pole & Flag Edge)"]
     B --> C["RMS Service\n(Opportunity Pool & Strike Filter)"]
     C --> D["Execution Tracks\n(v1 Baseline & v2 Multi-Regime)"]
     D --> E["Order Manager / Sim Engine\n(Broker Gateway / Parquet Replay)"]
 ```
 
-1. **Scoring Engine 3.0** discovers technical price-volume market edges (Bull/Bear Flags, Contraction Breakouts) and emits high-probability `SetupAlert` events containing structural boundaries (`pole_high`, `pole_low`, `flag_high`, `flag_low`, `atr`, `rvol`, `clv`).
+1. **Scoring Engine 3.1** discovers technical price-volume market edges (Bull/Bear Flags, Contraction Breakouts) and emits high-probability `SetupAlert` events containing structural boundaries (`pole_high`, `pole_low`, `flag_high`, `flag_low`, `atr`, `rvol`, `clv`).
 2. **RMS Service / Simulation Engine** resolves tradable strike candidates (`ITM2`, `ITM1`, `ATM`, `OTM1`, `OTM2`) based on option chain liquidity, spread constraints, and delta profiles.
 3. **Execution Tracks** own the operational lifecycle of a position:
    - Specific moneyness / delta selection.

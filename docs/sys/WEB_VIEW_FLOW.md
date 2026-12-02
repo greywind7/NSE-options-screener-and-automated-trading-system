@@ -261,7 +261,7 @@ sequenceDiagram
 
 ### 5.4 Tab 4: Live Setup Alerts
 - **Top Actionable Alerts Cards**:
-  - Highlights the 5 latest institutional breakout opportunities detected by Scoring Engine 3.0.
+  - Highlights the 5 latest institutional breakout opportunities detected by Scoring Engine 3.1.
   - Displays Symbol, Archetype Badge (`FLAG_BREAKOUT` / `PURE_IMPULSE`), Direction, Spot Trigger Price, rVOL multiple, CLV, and Time Elapsed.
 - **Intraday Alerts Table**:
   - Chronological, searchable log of all breakout signals emitted during the trading session.
