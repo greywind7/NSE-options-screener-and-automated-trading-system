@@ -64,6 +64,10 @@ Many of the remaining structural, operational, simulation, and alpha improvement
   2. Add a **stale-chase guard** for `paper_delayed` / `live` fills: if fill slippage consumes too much of the remaining move (`fill_price >= signal_target` or remaining `(signal_target - fill_price) / fill_price` falls below a charge-covering minimum buffer), reject/abort chasing instead of entering a negative-EV trade.
   3. Audit `BaseTrack.exit_trade()` capital release alongside `DelayedSuperstructure` `capital_delta` commits (`trade.entry_ask` vs actual `fill_price * quantity` committed).
 
+### 9. Live UI Telemetry Display Quirk: `Current Budget` Fallback When Available Cash Hits `0`
+- **Verified Root Cause (`2026-12-04`)**: Actual execution sizing in [`BaseTrack.available_capital`](file:///Users/yorha/Documents/Trading%20Stuff/common/tracks/base_track.py#L170-L176) (`allocated_capital + realized_pnl - committed_capital`) and backend cash calculation in [`LiveService`](file:///Users/yorha/Documents/Trading%20Stuff/web/live_service.py#L509-L511) (`current_budget = round(max(0.0, start_budget + (gross_pnl - brokerage) - open_committed), 2)`) **never** add unrealized MTM to available budget (`total_equity = round(start_budget + net_pnl, 2)` is tracked separately).
+- **Pure UI Display Bug**: In [`web/static/js/live_tab.js:149`](file:///Users/yorha/Documents/Trading%20Stuff/web/static/js/live_tab.js#L149), `const currentBudget = trStats.current_budget || (startBudget + trStats.net_pnl);` treats numeric `0` (`current_budget === 0.0` when capital is fully deployed) as falsy and falls back to `startBudget + trStats.net_pnl` (which includes `mtm_pnl`), temporarily displaying unrealized gains inside the `Current Budget` column. Fix with nullish coalescing (`trStats.current_budget ?? ...`) — and note `LiveService` also deducts open `entry_charges` from `current_budget` (`live_service.py:510`).
+
 ---
 
 ## Part 2 — Groww Live Execution Audit & Mock Broker Sandbox

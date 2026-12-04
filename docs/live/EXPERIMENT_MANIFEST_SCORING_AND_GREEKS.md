@@ -1,7 +1,7 @@
 # Experiment Manifest: Independent Scoring Audit, Volume/VWAP Tandem & Parametric Greeks Scaling
 
-> **Status**: **APPROVED MANIFEST / PRE-RUN DESIGN** (`2026-12-02`)  
-> **Root Summary Location**: [`EXPERIMENT_MANIFEST_SCORING_AND_GREEKS.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/live/EXPERIMENT_MANIFEST_SCORING_AND_GREEKS.md) *(this file will link final executive findings after execution)*  
+> **Status**: **COMPLETED** (`2026-12-02`) — Executive Results in [`SCORING_AND_GREEKS_SUMMARY.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/live/SCORING_AND_GREEKS_SUMMARY.md)  
+> **Root Summary Location**: [`SCORING_AND_GREEKS_SUMMARY.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/live/SCORING_AND_GREEKS_SUMMARY.md) & [`EXPERIMENT_MANIFEST_SCORING_AND_GREEKS.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/live/EXPERIMENT_MANIFEST_SCORING_AND_GREEKS.md)  
 > **Detailed Report Folder**: [`docs/live/scoring_alpha_research/`](file:///Users/yorha/Documents/Trading%20Stuff/docs/live/scoring_alpha_research/README.md)  
 > **Raw Data / JSON / Model Artifacts**: [`data/experiments/scoring_alpha_research/`](file:///Users/yorha/Documents/Trading%20Stuff/data/experiments/scoring_alpha_research) *(never place experiment JSONs under `docs/`)*  
 > **Cost & Baseline References**: Canonical statutory charges in [`core/common/charges.py`](file:///Users/yorha/Documents/Trading%20Stuff/core/common/charges.py), Scoring Engine 3.1 (`E10_W3_CAP3`) in [`SCORING_ENGINE_3_1.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/sys/SCORING_ENGINE_3_1.md), historical false-positive baseline in [`SCORING_FALSE_POSITIVE_ANALYSIS.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/live/SCORING_FALSE_POSITIVE_ANALYSIS.md), and retired track legacy findings in [`EXPERIMENT_45_51_LEGACY_SUMMARY.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/live/EXPERIMENT_45_51_LEGACY_SUMMARY.md).
@@ -138,11 +138,11 @@ Host hardware verified: **`10` CPU cores / `16 GiB` RAM**. Because running Part 
 
 ---
 
-## 5. Execution Checklist (Ready When Approved)
+## 5. Execution Checklist
 
-- [ ] **Step 0**: Collate/verify `2026-12-02` recording completeness (`equity_ticks.parquet` + `option_depth.parquet`) before locking session list.
-- [ ] **Step 1 (`Part 1A`)**: Run causal tick extraction (`Nov 09 – Dec 02`), FP/FN audit, move-lifecycle curves, & `Nov 16+` Spot→Option Lead-Lag study -> publish `part1_scoring_audit.md`.
-- [ ] **Step 2 (`Part 1B`)**: Confirm all `13` scoring variants (Control + Timing + Volume/VWAP Tandem `Raw` & `Gated` + Data-Tuned) in `ColumnarSimEngine` (`Nov 16+`) -> publish `part1_volume_vwap_ablation.md`.
-- [ ] **Step 3 (`Part 2.1`)**: Fit & walk-forward validate `MFE / p80_MAE / Time` regressions (`REG_RIDGE`, `REG_QUANTILE`, `REG_HGBR`) separately for **each** Part 1 scoring stream -> publish `part2_regression_models.md`.
-- [ ] **Step 4 (`Part 2.2`)**: Execute Groups `1–4` full matrix (**all** `13` streams × Fixed & Regressed × `Linear` & `Assumed Delta`, checkpointed per config) across Pre/Post Expiry -> publish `part2_track_scaling_matrix.md`.
-- [ ] **Step 5 (`Part 2.3`)**: Execute `Group 5` Greeks contrast (`Nov 30 – Dec 02`) across **every** Group 1–4 configuration (`Linear` vs `Assumed Delta` vs `Actual Delta only` vs `Actual Delta + Avg Gamma`) -> publish `part2_greeks_contrast_nov30_dec02.md` & root executive summary.
+- [x] **Step 0**: Verified `2026-12-02` recording completeness (`3.39M` equity ticks, `12.92M` option rows).
+- [x] **Step 1 (`Part 1A`)**: Causal tick audit (`Nov 09 – Dec 02`), FP/FN discovery, move-lifecycle curves, & `Nov 16+` Spot→Option Lead-Lag study -> [`part1_scoring_audit.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/live/scoring_alpha_research/part1_scoring_audit.md).
+- [x] **Step 2 (`Part 1B`)**: All `13` scoring variants (Control + Timing + Volume/VWAP Tandem `Raw` & `Gated` + Data-Tuned) confirmed across Pre/Post Expiry (`Nov 16 – Dec 02`) -> [`part1_volume_vwap_ablation.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/live/scoring_alpha_research/part1_volume_vwap_ablation.md).
+- [x] **Step 3 (`Part 2.1`)**: Fitted & walk-forward validated `MFE / q80_MAE / Time` regressions (`REG_RIDGE`, `REG_QUANTILE`, `REG_HGBR`) separately for every scoring stream -> [`part2_regression_models.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/live/scoring_alpha_research/part2_regression_models.md).
+- [x] **Step 4 (`Part 2.2`)**: Executed Groups `1–4` full matrix (`104` configs across all `13` streams × Fixed & Regressed × `Linear` & `Assumed Delta`, Pre/Post Expiry) -> [`part2_track_scaling_matrix.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/live/scoring_alpha_research/part2_track_scaling_matrix.md).
+- [x] **Step 5 (`Part 2.3`)**: Executed `Group 5` Greeks contrast (`Nov 30 – Dec 02`, `260` total config evaluations across all `5` scaling modes) -> [`part2_greeks_contrast_nov30_dec02.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/live/scoring_alpha_research/part2_greeks_contrast_nov30_dec02.md) & [`SCORING_AND_GREEKS_SUMMARY.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/live/SCORING_AND_GREEKS_SUMMARY.md).
