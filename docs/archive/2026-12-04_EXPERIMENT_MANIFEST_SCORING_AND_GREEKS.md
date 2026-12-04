@@ -1,8 +1,8 @@
-# Experiment Manifest: Independent Scoring Audit, Volume/VWAP Tandem & Parametric Greeks Scaling
+# [ARCHIVED] Experiment Manifest: Independent Scoring Audit, Volume/VWAP Tandem & Parametric Greeks Scaling
 
-> **Status**: **COMPLETED** (`2026-12-02`) — Executive Results in [`SCORING_AND_GREEKS_SUMMARY.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/live/SCORING_AND_GREEKS_SUMMARY.md)  
-> **Root Summary Location**: [`SCORING_AND_GREEKS_SUMMARY.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/live/SCORING_AND_GREEKS_SUMMARY.md) & [`EXPERIMENT_MANIFEST_SCORING_AND_GREEKS.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/live/EXPERIMENT_MANIFEST_SCORING_AND_GREEKS.md)  
-> **Detailed Report Folder**: [`docs/live/scoring_alpha_research/`](file:///Users/yorha/Documents/Trading%20Stuff/docs/live/scoring_alpha_research/README.md)  
+> **ARCHIVE STATUS**: Retired on `2026-12-04` after all Stage `1A–2.3` runs (`13` Part 1B streams, `104` Groups 1–4 configs, `260` Group 5 Greeks configs) completed cleanly.  
+> **Superseded By**: [`EXPERIMENT_MANIFEST_PRECISION_AND_TIMING.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/live/EXPERIMENT_MANIFEST_PRECISION_AND_TIMING.md)  
+> **Final Results**: [`SCORING_AND_GREEKS_SUMMARY.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/live/SCORING_AND_GREEKS_SUMMARY.md)  
 > **Raw Data / JSON / Model Artifacts**: [`data/experiments/scoring_alpha_research/`](file:///Users/yorha/Documents/Trading%20Stuff/data/experiments/scoring_alpha_research) *(never place experiment JSONs under `docs/`)*  
 > **Cost & Baseline References**: Canonical statutory charges in [`core/common/charges.py`](file:///Users/yorha/Documents/Trading%20Stuff/core/common/charges.py), Scoring Engine 3.1 (`E10_W3_CAP3`) in [`SCORING_ENGINE_3_1.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/sys/SCORING_ENGINE_3_1.md), historical false-positive baseline in [`SCORING_FALSE_POSITIVE_ANALYSIS.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/live/SCORING_FALSE_POSITIVE_ANALYSIS.md), and retired track legacy findings in [`EXPERIMENT_45_51_LEGACY_SUMMARY.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/live/EXPERIMENT_45_51_LEGACY_SUMMARY.md).
 

@@ -1,6 +1,6 @@
 # Scoring Audit, Volume/VWAP Tandem & Greeks-Scaled Exit Research — Report Index
 
-> **Status**: **COMPLETED** (`2026-12-02`) — Master specification lives in [`EXPERIMENT_MANIFEST_SCORING_AND_GREEKS.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/live/EXPERIMENT_MANIFEST_SCORING_AND_GREEKS.md); Root Executive Summary in [`SCORING_AND_GREEKS_SUMMARY.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/live/SCORING_AND_GREEKS_SUMMARY.md).
+> **Status**: **COMPLETED** (`2026-12-02`) — Original archived specification lives in [`2026-12-04_EXPERIMENT_MANIFEST_SCORING_AND_GREEKS.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/archive/2026-12-04_EXPERIMENT_MANIFEST_SCORING_AND_GREEKS.md); Root Executive Summary in [`SCORING_AND_GREEKS_SUMMARY.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/live/SCORING_AND_GREEKS_SUMMARY.md); Next-phase manifest in [`EXPERIMENT_MANIFEST_PRECISION_AND_TIMING.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/live/EXPERIMENT_MANIFEST_PRECISION_AND_TIMING.md).
 > **Raw Data & Artifacts**: All JSON, Parquet, and regression artifacts live under [`data/experiments/scoring_alpha_research/`](file:///Users/yorha/Documents/Trading%20Stuff/data/experiments/scoring_alpha_research) (zero JSON files in `docs/`).
 
 ---
