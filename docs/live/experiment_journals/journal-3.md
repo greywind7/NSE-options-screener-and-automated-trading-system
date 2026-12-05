@@ -24,22 +24,11 @@ Cycle 2 taught us three super clear lessons that naturally lead straight here:
 
 ## 2. Detailed Checklist & What We Expect to Achieve
 
-### Part A — Immediate Selective Experiment (Manifest 2: Queued Now)
-- [ ] **Check 1: Empirical Break-Even Audit on `5` Live Greeks Days (`Nov 30 – Dec 04`)**
-  - *What we test*: Compare actual `(spot ATR%, option price/spot, spread%, live Delta, live Gamma, Theta)` against real trade wins/profits across `Nov 30–Dec 02` (fit) and `Dec 03` Chop + `Dec 04` Mega-Trend (blind check), AND compare directly against **fixed `0.25%` (`EXP-A2`, `EXP-B1`)**, **`EXP-A1-ER-RV25` (`no ATR gate`)**, and **`E10`**.
-  - *What we expect*: Derived `ATR_min` matches or beats fixed `0.25%` on `Dec 03` Chop *while keeping `Dec 04` Mega-Trend gains high* (avoiding `EXP-A2`'s `Dec 04` lag).
-
-- [ ] **Check 2: Back-Apply Clean Leverage Formula (`gamma = 0`) Across Historical `Nov 16 – Nov 27` (`Pre` & Early `Post`)**
-  - *What we test*: Since `Nov 16–23` Pre-Expiry didn't record live Greeks (and synthetic BS Gamma near expiry is too noisy), compute `ATR_min` safely using only **Option Leverage (`Spot × Estimated_Delta / Option_Ask`, `gamma = 0`)**. Compare head-to-head against our previous fixed `0.25%` (`EXP-A2`), fixed `rVOL 2.5` (`EXP-A1`), and calendar switch (`EXP-A5b`) over all `14` days.
-  - *What we expect*: Because Pre-Expiry option prices (`~1.4%` of spot) are `~2.7×` cheaper than Post-Expiry (`~3.8%`), leverage alone automatically drops `ATR_min` into `~0.11–0.16%` in Pre-Expiry and holds `~0.25%` in Post-Expiry — winning **both** regimes with zero hardcoded calendar rules!
-
-- [ ] **Check 3: Spread-Safe Ratchet Calibration (`EXP-M2-SL-ONLY`, `EXP-M2-SPREAD-SAFE-RATCHET`, `EXP-M2-RATCHET-TARGET-OPT`)**
-  - *What we test*: Keep ratchet breakeven (`>= 2×spread + 1.5%`) and ratchet steps (`>= 1.25×spread + 1.0%`) safely wider than live bid-ask spreads, keep non-runner ratchet upper ceilings open, and protect `ratchet_level >= 1` from aggressive timeouts.
-  - *What we expect*: Cleanly see whether fixed-spread-bug regression beats `FIXED` on clean feeds (`EXP-B2`, `EXP-A1`, `EXP-A2`), OR prove that simply using **`FIXED targets + ML Stop-Loss + 600s Stall Exit`** is best.
-
-- [ ] **Check 4: True Overnight Daily Retrain (`fit <= Dec 03`) on `Dec 04`**
-  - *What we test*: Re-run `Dec 04` with `Dec 03` included in regression training (`fit < today`, just like a live overnight bot) side-by-side against the `Dec 02`-frozen `Dec 04` run.
-  - *What we expect*: Measure directly whether absorbing choppy `Dec 03` overnight improves or tightens next-day `Dec 04` trade sizing.
+### Part A — Immediate Selective Experiment (Manifest 2: **COMPLETED!**)
+- [x] **Check 1: Empirical Break-Even Audit on `5` Live Greeks Days (`Nov 30 – Dec 04`)** — *Passed (`50.8%` high-leverage win rate below `0.25%` ATR vs `44.1%` low-leverage; `54.7%` vs `37.9%` on `Dec 03`!).*
+- [x] **Check 2: Leverage (`gamma = 0`) Historical Back-Test + Derived vs. Fixed `0.25%` (`14` Days, including Apples-to-Apples `G0_LINEAR` `task-6233`)** — *Passed! Note honest audit fix: our first Manifest 2 run accidentally used `opt_scale=False` on `M2 FIXED`, so we re-ran true **`G0_LINEAR` (`opt_scale=True`)** cleanly. Under true `G0_LINEAR`, `DYN_ATR_TIGHT` STILL beat fixed `0.25%` / no-ATR across ALL 3 families (`ER`: `+₹3.96M` `14/14` green `0.0%` DD vs `+₹3.64M`; `TP`: `+₹3.42M` vs `+₹3.33M`; `B1`: `+₹4.22M` `0.3%` DD vs `+₹4.09M`).*
+- [x] **Check 3: Spread-Safe Ratchet Calibration (`SL_ONLY` vs `SL_ONLY_G0` vs `SPREAD_SAFE_RATCHET`)** — *Important distinction uncovered: pure **`SL_ONLY_G0`** (`G0_LINEAR` + ML `q80` SL) trailed plain `FIXED_G0` (`+₹4.17M` vs `+₹4.22M`), whereas **`M2_B1_DYN_ATR_TIGHT__SL_ONLY`** (`+₹4,431,528`, `14/14` green Delayed, `0.0%` DD, `Core-8: +₹1,540,065`) won by keeping native unscaled targets on ratchet tracks, converting ML spot-MAE via live Delta/Gamma (`dp_sl/ask`), clamping Delta-leverage ratchets to `[0.85, 1.40]`, and applying `600s` Post stall (`SPREAD_SAFE_RATCHET` widened ratchets `1.4–1.6×` and lost `-₹260k` on `Dec 04`).*
+- [x] **Check 4: True Overnight Daily Retrain (`fit <= Dec 03`) on `Dec 04`** — *Verified smooth (`B2 SAFE_RATCHET +₹31.9k`, `B1 -₹25.5k`, `A1 -₹1.3k`); `ER_DYN_ATR + SL_ONLY` printed `+₹873.5k P / +₹808.3k D` on `Dec 04`.*
 
 ---
 
@@ -54,8 +43,12 @@ Cycle 2 taught us three super clear lessons that naturally lead straight here:
 
 ---
 
-## 3. Observed Results & Outcomes
-> *(To be completed immediately after running Manifest 2 — and updated again after the Dec 16 Full A–Z run.)*
+## 3. Manifest 2 Results Summary (Part A — Complete!)
+Full plain-English breakdown + `23`-track `AccuScore` matrix published in **[`part5_manifest2_dyn_atr_and_sl_only.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/live/precision_alpha_research/part5_manifest2_dyn_atr_and_sl_only.md)**:
+1. **Option-Derived `ATR_min` (`DYN_ATR_TIGHT`) Beat Static Floors Under True `G0_LINEAR`**: Clean apples-to-apples (`opt_scale=True`) winner across `ER` (`+₹3.96M` `14/14` green, `0.0%` DD), `TP` (`+₹3.42M`), and `B1` (`+₹4.22M`, `0.3%` DD, `+₹942k` on `Dec 04`).
+2. **`SL_ONLY` vs `SL_ONLY_G0` Clarification & Overfitting Check**: Plain `G0_LINEAR` + ML SL (`SL_ONLY_G0`) did NOT beat `FIXED_G0` (`+₹4.17M` vs `+₹4.22M`). Only **`SL_ONLY`** (Delta/Gamma SL + `[0.85, 1.40]` Delta-leverage ratchets + native targets on ratchet tracks) hit **`+₹4,431,528` (`14/14` green Delayed, `Core-8 +₹1.54M`)** — and because this exact recipe was tuned on the 14 days, both `DYN_ATR_TIGHT FIXED_G0` and `SL_ONLY` MUST pass completely unseen **`Dec 05–19`** testing before promotion!
+
+*(Part B — `Dec 16` Full A–Z `15`d Blind + `30`d Unified Suite — remains open and scheduled!)*
 
 ---
 
