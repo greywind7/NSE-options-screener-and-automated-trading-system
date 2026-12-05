@@ -140,7 +140,7 @@ Promoted the winning configuration from the **45-experiment × 8-session (`Nov 1
 
 ## 2026-11-25 — System Audit 2.0 Core & Web Remediation (`4761ebb`)
 
-Resolved `CRIT-01..05`, `HIGH-01..07`, and most `MED` findings from archived [`2026-11-25_SYSTEM_AUDIT_2_0.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/archive/2026-11-25_SYSTEM_AUDIT_2_0.md) (`142/142` tests passing):
+Resolved `CRIT-01..05`, `HIGH-01..07`, and most `MED` findings from archived [`2026-11-25_SYSTEM_AUDIT_2_0.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/archive/audits_and_architecture/2026-11-25_SYSTEM_AUDIT_2_0.md) (`142/142` tests passing):
 
 - **Zero-Fabrication & Signal Integrity**: Fixed `FeedHandler.publish_tick()` `bid or ltp` & `is_opt` init; removed `ltp`/`entry_price` fallbacks in `QuotesBroker`, `BaseSuperstructure`, `LiveSuperstructure`, `LiveService`, `HistoricalService`, and `SimulationService`; wired `underlying_symbol` metadata & v2 heartbeat timeout reasons in `BaseTrack`.
 - **Risk, Recovery & CLI Controls**: Wired `logs/.freeze_*` files + `SIGUSR1`/`SIGUSR2` & `--confirm-live`/`--capital`/`--eod-*` overrides in `runner.py`; restored `CompositeTrack` & `DelayedSuperstructure` `--continue` capital/PnL with immutable-field whitelists; fixed `RMSService` top-level `risk` config + dynamic Thursday expiry (`_nearest_thursday_tag`); eliminated shared `target_pct`/`sl_pct` mutation in v2 tracks; enforced delayed `capital_delta` in `ColumnarSimEngine`; added `fcntl.flock` to `ProtectedPositionRegistry` and `_reconcile_lock` + `execution.json` defaults in `LiveSuperstructure`.

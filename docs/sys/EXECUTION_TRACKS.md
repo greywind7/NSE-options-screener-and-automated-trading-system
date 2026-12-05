@@ -5,7 +5,7 @@ This document serves as the authoritative architectural specification and operat
 > **Active Production Update (`2026-11-29`)**:
 > - **Retired from Active Default Profiles**: `fixed_target_{ITM,ATM,OTM}`, `delta_scalp_ITM2`, and `composite_shared_{ITM,ATM,OTM}` have been removed from active default runs (`default.json`, `v1.json`, `v2.json`), alongside `gamma_runner_OTM2` (retired `2026-11-26`). Under the canonical `((₹20 entry + ₹20 exit) + 0.23% × sell_value) × 118% GST` fee structure, high-churn / capped small-target tracks are disproportionately eroded by brokerage & transaction taxes, and pooled composites had little benefit combining only two remaining v1 archetypes. All classes, config blocks, and references remain intact in code/configs for explicit `--track` / `track_filter` experimentation.
 > - **Uncapped Ratchet Runners Added (`7` variants)**: Every ratcheting track now ships an uncapped `*_runner` twin (`trend_pullback_runner`, `structural_convexity_runner`, `opening_thrust_convex_runner`, `micro_chandelier_runner`, `volatility_expansion_ratchet_runner`, `adaptive_regime_ratchet_runner`, `trend_pullback_v2_runner`) with `disable_target=True` (`target_price=0.0`), continuous trailing ratchets (blocking capital & lowering trade churn), a `600s` (`10 min`) since-last-ratchet stale timer (`RATCHET_STALE_TIMEOUT`), and full `option_convexity_scaling` (`OptScale`) across every trigger and step.
-> - **Active Ensemble Counts**: `23` active default tracks (`9 v1` + `14 v2`). OOS convexity verification tracked in [`EXPERIMENT_E10_W3_CAP3_OOS.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/live/EXPERIMENT_E10_W3_CAP3_OOS.md).
+> - **Active Ensemble Counts**: `23` active default tracks (`9 v1` + `14 v2`). OOS convexity verification tracked in [`EXPERIMENT_E10_W3_CAP3_OOS.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/archive/experiments/pre_cycle1_45_51/2026-12-02_EXPERIMENT_E10_W3_CAP3_OOS.md).
 
 ---
 
@@ -236,7 +236,7 @@ Profile configuration: [`config/tracks/v2.json`](file:///Users/yorha/Documents/T
 
 > **Quadrant: High Risk, Extreme Reward (Removed from `default.json` & `v2.json` on `2026-11-26`)**
 
-- **Retirement Rationale**: In the tick-by-tick `45`-experiment × `8`-session (`Nov 16–26`) benchmark ([`SIMULATION_HYPOTHESIS_REPORT.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/live/SIMULATION_HYPOTHESIS_REPORT.md)), `gamma_runner_OTM2` finished **`0/45` profitable** in both Paper and Delayed (`Avg -₹79,678` P / `-₹81,556` D). Disabled across active ensembles; [`GammaRunnerTrack`](file:///Users/yorha/Documents/Trading%20Stuff/common/tracks/gamma_runner.py) remains in code strictly for historical/unit-test compatibility.
+- **Retirement Rationale**: In the tick-by-tick `45`-experiment × `8`-session (`Nov 16–26`) benchmark ([`SIMULATION_HYPOTHESIS_REPORT.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/archive/experiments/pre_cycle1_45_51/2026-12-02_SIMULATION_HYPOTHESIS_REPORT.md)), `gamma_runner_OTM2` finished **`0/45` profitable** in both Paper and Delayed (`Avg -₹79,678` P / `-₹81,556` D). Disabled across active ensembles; [`GammaRunnerTrack`](file:///Users/yorha/Documents/Trading%20Stuff/common/tracks/gamma_runner.py) remains in code strictly for historical/unit-test compatibility.
 - **Class**: [`GammaRunnerTrack`](file:///Users/yorha/Documents/Trading%20Stuff/common/tracks/gamma_runner.py)
 - **Moneyness**: Deep `OTM2` ($\Delta \approx 0.25 - 0.30$)
 - **Target / SL**: Target `+75.0%`, Initial SL `-15.0%` (Tier 1 breakeven `+25%`, Tier 2 lock `+20%` at `+50%`).

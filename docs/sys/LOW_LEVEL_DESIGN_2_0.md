@@ -5,7 +5,7 @@
 > **Status**: Active Implementation Specification  
 > **Master HLD**: [`HIGH_LEVEL_DESIGN_2_0.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/sys/HIGH_LEVEL_DESIGN_2_0.md)  
 > **Signal & Track Specs**: [`SCORING_ENGINE_3_1.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/sys/SCORING_ENGINE_3_1.md) | [`EXECUTION_TRACKS.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/sys/EXECUTION_TRACKS.md) | [`WEB_VIEW_FLOW.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/sys/WEB_VIEW_FLOW.md)  
-> **Last Updated**: 2026-11-28 | **Archived ADRs / Audits**: [`2026-11-28_ADR_SPEC_2_0.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/archive/2026-11-28_ADR_SPEC_2_0.md), [`2026-11-25_SYSTEM_AUDIT_2_0.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/archive/2026-11-25_SYSTEM_AUDIT_2_0.md)
+> **Last Updated**: 2026-11-28 | **Archived ADRs / Audits**: [`2026-11-28_ADR_SPEC_2_0.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/archive/audits_and_architecture/2026-11-28_ADR_SPEC_2_0.md), [`2026-11-25_SYSTEM_AUDIT_2_0.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/archive/audits_and_architecture/2026-11-25_SYSTEM_AUDIT_2_0.md)
 
 ---
 
@@ -829,7 +829,7 @@ Processes initialize standardized IST logging (`core/common/logging_utils.py`) a
 
 ## 6. Self-Audit Bug Reconciliation Matrix
 
-This Low-Level Design natively eradicates the architectural vulnerabilities identified in [`2026-11-15_SELF_AUDIT.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/archive/2026-11-15_SELF_AUDIT.md):
+This Low-Level Design natively eradicates the architectural vulnerabilities identified in [`2026-11-15_SELF_AUDIT.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/archive/audits_and_architecture/2026-11-15_SELF_AUDIT.md):
 
 | Bug ID | Severity | Root Cause in Legacy Code | Architectural Resolution in LLD 2.0 |
 | :--- | :--- | :--- | :--- |

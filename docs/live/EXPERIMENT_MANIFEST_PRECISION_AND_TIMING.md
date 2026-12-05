@@ -1,8 +1,8 @@
 # Experiment Manifest: Precision Filtering, Early-Lock Recovery & Regime-Aware Scaling (`Scoring 3.2`)
 
 > **Status**: **ACTIVE DESIGN & VALIDATION (`2026-12-04`)**  
-> **Supersedes (Archived)**: [`2026-12-04_EXPERIMENT_MANIFEST_SCORING_AND_GREEKS.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/archive/2026-12-04_EXPERIMENT_MANIFEST_SCORING_AND_GREEKS.md)  
-> **Prior Quantitative Baseline**: [`SCORING_AND_GREEKS_SUMMARY.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/live/SCORING_AND_GREEKS_SUMMARY.md) & [`docs/live/scoring_alpha_research/`](file:///Users/yorha/Documents/Trading%20Stuff/docs/live/scoring_alpha_research/README.md)  
+> **Supersedes (Archived)**: [`2026-12-04_EXPERIMENT_MANIFEST_SCORING_AND_GREEKS.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/archive/experiments/cycle1_scoring_and_greeks/2026-12-04_EXPERIMENT_MANIFEST_SCORING_AND_GREEKS.md)  
+> **Prior Quantitative Baseline**: [`SCORING_AND_GREEKS_SUMMARY.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/archive/experiments/cycle1_scoring_and_greeks/2026-12-04_SCORING_AND_GREEKS_SUMMARY.md) & [`docs/archive/experiments/cycle1_scoring_and_greeks/scoring_alpha_research/`](file:///Users/yorha/Documents/Trading%20Stuff/docs/archive/experiments/cycle1_scoring_and_greeks/scoring_alpha_research/README.md)  
 > **Target Data Scope**:
 > - **Main Experiment Matrix**: `16` Spot Sessions (`Nov 09 – Dec 02, 2026`), `12` Full Option Depth Sessions (`6` Pre-Expiry `Nov 16–23` + `6` Post-Expiry `Nov 25–Dec 02`), `3` Live Greeks Sessions (`Nov 30–Dec 02`).
 > - **Strict Blind Control Stress Pair (DO NOT TRAIN / TUNE ON THESE)**: **`2026-12-03`** *(severe chop day where baseline Delayed lost ~`4×` average)* and **`2026-12-04`** *(best single overall trend day since experiment start)*. Both sessions are **strictly excluded** from all parameter discovery, regression fitting (`fit <= 2026-12-02` only), and threshold selection, then replayed untouched at the end as a pure out-of-sample stress control!

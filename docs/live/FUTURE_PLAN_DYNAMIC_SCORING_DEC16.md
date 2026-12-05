@@ -2,7 +2,7 @@
 
 > **Status**: **SCHEDULED RESEARCH BLUEPRINT (Run Once Full-Month `Nov 16 – Dec 16` Data Is Recorded)**  
 > **Builds Directly On**:
-> - Completed Audit & Greeks Baseline: [`SCORING_AND_GREEKS_SUMMARY.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/live/SCORING_AND_GREEKS_SUMMARY.md)
+> - Completed Audit & Greeks Baseline: [`SCORING_AND_GREEKS_SUMMARY.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/archive/experiments/cycle1_scoring_and_greeks/2026-12-04_SCORING_AND_GREEKS_SUMMARY.md)
 > - Near-Term Precision & Timing Manifest: [`EXPERIMENT_MANIFEST_PRECISION_AND_TIMING.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/live/EXPERIMENT_MANIFEST_PRECISION_AND_TIMING.md)
 > - Root Artifact Directory: `data/experiments/dec16_dynamic_scoring/` *(reports in `docs/live/dec16_dynamic_scoring/`)*
 
@@ -27,20 +27,25 @@ Our November–early December dataset exposed a fundamental **Regime Parity Dile
 
 Instead of picking *one* static cutoff (`rVOL >= 2.5` vs `ATR >= 0.25%` vs `day_pos >= 0.85`) and forcing every stock, market hour, DTE cycle, and track to obey it, test **three orthogonal dynamic adaptation mechanisms** (each isolated and benchmarked against our static champions):
 
-### Pillar A — Smooth Continuous DTE & Cost-Economics Interpolation (`DYN-1`)
-*Replaces rigid static thresholds with causal real-time trade affordability.*
+### Pillar A — Physics-Derived Dynamic `ATR_min(Delta, Gamma, Cost)` Scaling & Cost Economics (`DYN-1`)
+*Replaces arbitrary static/guessed `ATR%` floors with an exact analytical relation derived from option convexity.*
 
-1. **Continuous DTE Selectivity Schedule (`DTE ∈ [1, 30]`)**:
-   Define normalized cycle stiffness $w_{\text{dte}} = \text{clip}\left(\frac{\text{DTE} - 5}{20},\; 0,\; 1\right)$ (purely known from calendar at `09:15`):
-   - When `DTE = 28` ($w_{\text{dte}} = 1.0$, Post-Expiry `26DEC` contracts): smoothly tightens toward **`Tandem_Prod` + `rVOL >= 2.5` + `ATR >= 0.25%` (+ `day_pos >= 0.70–0.85`)** to prevent fee churn.
-   - As `DTE` tightens toward `3–7` ($w_{\text{dte}} \to 0.0$, Pre-Expiry): smoothly relaxes toward **`Effort_Res` + `rVOL >= 2.25` + `ATR >= 0.16%` + `day_pos >= 0.35`** so high-gamma setups in mid-day pullbacks stay active.
-   - Smooth threshold formulas tested cleanly:
-     $$\text{ATR}_{\min}(\text{DTE}) = 0.16\% + 0.09\% \cdot w_{\text{dte}}, \qquad \text{day\_pos}_{\min}(\text{DTE}) = 0.35 + 0.45 \cdot w_{\text{dte}}$$
+1. **Analytical Solution for Minimum Spot ATR Requirement (`ATR_min` from Option Greeks — Zero Guessing)**:
+   Rather than guessing `0.18%` for Pre-Expiry and `0.25%` for Post-Expiry, derive the **exact minimum spot volatility** needed so a nominal `m`-ATR spot impulse ($\Delta S / S = m \cdot \text{ATR}_{\%}$, e.g. $m \in [1.0, 1.5]$ over a 5m–15m holding window) clears a required **Option Premium Return Hurdle $H_{\text{opt}}$** (bid-ask spread + `0.23%` statutory sell-side fees + ₹40 flat/trade + target safety buffer, typically $\approx 3.0\%–3.5\%$ option premium equivalent):
+   - Expand relative option return $\Delta C / C$ using causal live contract price $C$, underlying spot $S$, and live/BS Greeks $(\Delta, \Gamma, \theta)$:
+     $$\frac{\Delta C}{C} \approx \underbrace{\left(\frac{S \cdot |\Delta|}{C}\right)}_{\Omega\text{ (Option Leverage)}} \cdot (m \cdot \text{ATR}_{\%}) + \frac{1}{2} \underbrace{\left(\frac{S^2 \cdot \Gamma}{C}\right)}_{\Lambda_\Gamma\text{ (Normalized Gamma)}} \cdot (m \cdot \text{ATR}_{\%})^2 - \frac{\theta_{\text{hold}}}{C}$$
+   - Solving $\Omega \cdot x + \frac{1}{2}\Lambda_\Gamma \cdot x^2 = H_{\text{eff}}$ (where $x = m \cdot \text{ATR}_{\min}$ and $H_{\text{eff}} = H_{\text{opt}} + \theta_{\text{hold}}/C$) yields an exact closed-form root with **zero guesswork**:
+     $$\text{ATR}_{\min}(C, S, \Delta, \Gamma, \theta) = \frac{-\Omega + \sqrt{\Omega^2 + 2 \Lambda_\Gamma H_{\text{eff}}}}{m \cdot \Lambda_\Gamma} \qquad \left(\text{and simplifies to }\frac{H_{\text{eff}}}{m \cdot \Omega}\text{ as }\Gamma \to 0\right)$$
+   - **Why this mathematically explains our Cycle 1–2 empirical split**:
+     - On `28 DTE` Post-Expiry contracts ($C/S \approx 3.8\%$, $|\Delta| \approx 0.50 \implies \Omega \approx 13$, low $\Gamma$): for $H_{\text{eff}} \approx 3.25\%$, $m = 1.0 \implies \text{ATR}_{\min} \approx 3.25\% / 13 \approx \mathbf{0.25\%}$!
+     - On `2–5 DTE` Pre-Expiry contracts ($C/S \approx 1.4\%$, $|\Delta| \approx 0.50 \implies \Omega \approx 35$, large $\Gamma$): $\Lambda_\Gamma$ contributes strong quadratic convexity, pulling the solved break-even floor down to **$\approx 0.10\%–0.16\%$** (bounded below only by equity spread & noise floors)!
+   - **Empirical Verification Step (`Dec 16` Calibration)**: Before locking constants $(m, H_{\text{opt}})$, fit and audit the empirical iso-profit surface of `(5m ATR%, DTE, C/S, |Delta|, Gamma, Theta) -> P(Option Net > 0)` over the full `~22`-session (`Nov 16–Dec 16`) dataset to verify whether the theoretical quadratic relation holds quantitatively across both low-IV and high-IV stocks.
+
 2. **Real-Time Edge-to-Cost Ratio (`ECR`) Gate (Live Greeks & Spread Aware)**:
-   Using causal spot expectation $\widehat{\Delta S}$ (either `0.85 * ATR` or our Part 2 Ridge/HGBR $\hat{Y}_{\text{mfe}}$) and causal option contract quotes (`bid, ask, delta, gamma_itm_avg, theta`):
+   Using causal spot expectation $\widehat{\Delta S}$ (either `m * ATR` or our Part 2 Ridge/HGBR $\hat{Y}_{\text{mfe}}$) and causal live option quotes (`bid, ask, delta, gamma_itm_avg, theta`):
    $$\widehat{\text{OptMove}}_{\text{exp}} = |\Delta| \cdot \widehat{\Delta S} + \frac{1}{2} \Gamma_{\text{itm}} (\widehat{\Delta S})^2 - \theta_{\text{30m}}, \qquad \widehat{\text{Cost}} = P_{\text{ask}} \cdot (\text{spread\_pct} + 0.0024)$$
    Admit signal only when $\text{ECR} = \frac{\widehat{\text{OptMove}}_{\text{exp}}}{\widehat{\text{Cost}}} \ge \theta_{\text{ECR}}$.
-   - **Why this is cleaner than static `ATR >= 0.25%`**: When an option contract is tightly quoted (`0.6%` spread) on a high-delta ITM/ATM strike during `3 DTE`, even a `0.19% ATR` move passes $\text{ECR}$ easily; when a sluggish `28 DTE` option has a `1.8%` spread + `0.24%` round-trip fee wall, `ECR` rejects marginal stocks automatically!
+   - **Fallback Continuous DTE Control (`DYN-1b`)**: Also retain the simple calendar-only smooth schedule $w_{\text{dte}} = \text{clip}((\text{DTE}-5)/20, 0, 1)$ as an ablation control to measure how much incremental alpha live contract-level Greeks $(\Omega, \Lambda_\Gamma, \text{spread})$ add over pure DTE scaling.
 
 ---
 
@@ -77,18 +82,24 @@ Every 5 minutes (updated seamlessly from existing `CandleManager` SHM & `Scoring
 
 ## 3. Experimental Matrix & Zero-Leakage Validation Protocol (`22+` Days)
 
-### Chronological Walk-Forward Split (`Nov 16 – Dec 16`)
-| Window | Dates | Est. Sessions | Strict Purpose |
-|---|---|---:|---|
-| **Block 1 (Pre-Expiry Cycle 1 + Discovery)** | `Nov 09 – Nov 23` | `6` Opt + `4` Spot | Historical base calibration for Meta-Scorer & DTE curve initialization (`Nov 25–Dec 08` walk-forward start) |
-| **Block 2 (Post-Expiry & Early Dec + Live Greeks Begin)** | `Nov 25 – Dec 08` | `10` Opt (`7` Live Greeks) | Expanding & rolling walk-forward hyperparameter check & ablation across `DYN-1`, `DYN-2`, `DYN-3` |
-| **Block 3 (BLIND HOLDOUT — Final Confirmation)** | **`Dec 09 – Dec 16`** | **`6` Opt (`6` Live Greeks)** | **Zero tuning allowed.** Freeze dynamic equations/meta weights daily (`fit < d`, predict `d`) and run pure OOS confirmation covering **Mid-to-Pre Expiry transition of Dec series**. |
+### Two-Stage Overlapping A–Z Verification Protocol (`Nov 16 – Dec 19+`)
+Unless an isolated selective probe is explicitly scoped (like [`EXPERIMENT_MANIFEST_ATR_DYNAMIC_GREEKS.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/live/EXPERIMENT_MANIFEST_ATR_DYNAMIC_GREEKS.md)), full-cycle testing runs **everything A–Z** (all kept winners **AND** all rejected hypotheses across Cycle 1 & Cycle 2) in **two sequential, overlapping stages**:
+
+| Stage | Window | Causal Rule (`fit < d`) | Exact Verification Purpose |
+|---|---|---|---|
+| **Stage A — Strict Blind Out-of-Sample Confirmation** | **`Dec 03 – Dec 19+` (`~15` Trading Days)** | Structural filter rules & thresholds frozen `<= Dec 02`; ML regression/meta-scorer weights refit **causally overnight (`fit < d`)** so each closed day updates tomorrow's live weights. | Prove on 15 unseen days covering both choppy regimes & Dec's low-DTE expiry whether: **(1)** promoted winners (`A1`, `B1`, `B1b`, `A5b`, `REG_SELECTIVE`, `DYN_STALL`, `DYN-ATR`) **still hold**, AND **(2)** previously rejected ideas (`H0`, `VWAP_ALIGN`, `AVWAP_FLAG`, `FLAG_EARLY`, `DATA_TUNED`, `C1 ORB-Coil`, `C2 Midday-Fade`, far-DTE `G3/G4`) were **genuinely right to be rejected**. |
+| **Stage B — End-to-End Unified Cycle Verification** | **`Nov 16 – Dec 19+` (`~30` Full Sessions)** | Continuous causal daily walk-forward end-to-end across the entire 30-day archive (**no blind day exclusion**, running Rolling `7d` vs Expanding `30d` vs Half-Life `7d`). | Verify end-to-end cycle metrics cleanly: full `Pre + Post + Pre2` equity curves, confirm Stage A blind rankings overlap & hold over the full 30-day sample without regime bias, and benchmark `1`-lot optimal concurrency $\to$ `k`-lot multi-lot scaling. |
 
 ### Regression Window & Selective Target Horizon Ablation (`Monthly vs. Rolling Weekly`)
 With `~22` option sessions by `Dec 16`, we can test whether slow full-month pools beat fast regime-adapting trailing windows across both `FIXED`, `REG_SELECTIVE`, and full `REG` exits (with `option_convexity_scaling` cleanly disabled under all Delta/Gamma `G1–G4` modes):
 - **`WIN_EXPANDING_MONTH`** (`All prior days < d`, growing up to `~22` sessions): Maximum sample size (`~10k–15k` rows) for fitting deep interactions (`REG_HGBR`) and stable baseline weights, at the risk of overweighting mid-Nov pre-expiry characteristics during slower Dec sessions.
 - **`WIN_ROLLING_WEEKLY_5D` / `WIN_ROLLING_7D`** (`Strictly trailing 5 or 7 sessions < d`): Fast regime adaptation (`~2,000–4,000` recent rows) so targets, `q80` stop-losses, and Meta-Scorer thresholds track current India VIX, expiry DTE, and December liquidity shifts immediately (`REG_RIDGE` & `Quantile` regularized to prevent small-sample noise).
 - **`WIN_EXP_DECAY_HALFLIFE_7D`**: Expanding history weighted with exponential half-life `7` trading days — testing the smooth Pareto compromise between variance reduction (monthly) and regime agility (weekly).
+
+### Zero-Pruning Preservation Mandate (Re-Test ALL Prior Cycle-1 & Cycle-2 Experiments Across `~15` Blind Days & Full `30`-Day Dataset)
+We explicitly **preserve every hypothesis tested in Cycle 1 & Cycle 2** rather than filtering only on early Nov–Dec winners. Running the entire catalog over the next `~15` blind trading days (`Dec 03 – Dec 19+`) AND pooled across `30` full cycle days (`~Nov 16 – Dec 19+`) prevents survivorship bias and answers two critical questions:
+1. **Out-of-Sample Persistence of Cycle-2 Winners**: Do `EXP-B1-POLE-UNLOCK`, `EXP-B1b-POLE-UNLOCK-DP80`, `EXP-A1-ER-RV25`, `EXP-A5b-DTE-ADAPTIVE-DP80`, `EXP-B2-HYBRID-FLOW`, `REG_SELECTIVE`, and `REG_DYN_STALL` maintain superiority across the next 15 completely unseen days (including December's own pre-expiry gamma decay)?
+2. **Sample-Size & Regime Reversal Check on Discarded Prior Experiments**: Replay **ALL `13` Cycle-1 baselines** (`H0`, `E10`, `ER_RAW/GATED`, `TP_RAW/GATED`, `VWAP_ALIGN_RAW/GATED`, `FLAG_EARLY_RAW/GATED`, `AVWAP_FLAG_RAW/GATED`, `DATA_TUNED_GATED`), **ALL `18` Cycle-2 variants** (including `EXP-C1-ORB-COIL` and `EXP-C2-MIDDAY-FADE`), **ALL exit modes** (`FIXED`, `REG_RIDGE`, `REG_HGBR`, `REG_SELECTIVE`, `REG_DYN_STALL`), **ALL Live Greeks modes** (`G0–G4` — critically testing whether `G2/G3/G4` unlock real convexity once low-DTE live Greeks are recorded), and **ALL 5 Budget Tiers (`₹50k–₹250k`)** over `30` days to see if full-month data alters or overturns earlier conclusions.
 
 ### Mandatory Benchmark Ladder (Must Beat Static Champions Across *Every* Regime)
 | Config Group | Exact Definition | Success Criterion |
@@ -107,4 +118,5 @@ With `~22` option sessions by `Dec 16`, we can test whether slow full-month pool
 - [ ] **Daily Incremental Cache (`scripts/research_scoring_greeks/stage1b_extract.py`)**: Keep running Stage `1B` single-day cache extraction after each market close (`Dec 04 – Dec 16`) so all `~22` compact `day_<date>.pkl` & `equity` feature rows are ready immediately on `Dec 16` without re-reading `22 × 1.7 GB` raw option parquets (`~37 GB`) in one sitting.
 - [ ] **Check `Nifty 50` & `VIX` Spot Coverage (`IMPROVEMENTS.md Part 1 #7`)**: Confirm `NSE_INDEX:Nifty 50` is recorded inside `equity_ticks.parquet` for Dec sessions so index trend/VIX joins seamlessly with synthetic F&O breadth in `DYN-2`.
 - [ ] **Execute Delayed Signal-vs-Fill Target Parity Fix (`IMPROVEMENTS.md Part 1 #8`)**: Test whether keeping Delayed `target_price` signal-anchored + `stop_loss` fill-anchored (plus stale-chase guard) alters `DYN-1/2/3` Delayed retention cleanly on `Dec 16`.
+- [ ] **Budget-Conditioned Optimization & Multi-Lot Scaling Frontier (`1`-Lot Optimum $\to$ `k`-Lot Replay)**: Find the true profit-per-rupee optimal per-track capital allocation & track/target/scoring set under the strict `1`-lot mandate across `₹50k–₹250k` (testing if tightening concurrency via capital allocation outperforms unconstrained `₹250k`), then test scaling that exact optimal `1`-lot concurrency basket up via `2–3` lots on larger accounts (auditing live L1/depth slippage impact).
 - [ ] **Keep Resource Ceilings Safe**: Evaluate `22` days strictly via 1-day-at-a-time compact bundles (`max_workers <= 4`, `gc.collect()` per worker batch) so host memory remains comfortably under `~7 GiB` / `16 GiB`.

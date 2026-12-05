@@ -3,7 +3,7 @@
 > **Document Type**: Quantitative Alpha & Signal Evolution Record  
 > **Status**: Active Living History Document  
 > **Current Active Spec**: [`SCORING_ENGINE_3_1.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/sys/SCORING_ENGINE_3_1.md)  
-> **Superseded 3.0 Spec**: [`2026-11-26_SCORING_ENGINE_3_0.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/archive/2026-11-26_SCORING_ENGINE_3_0.md)  
+> **Superseded 3.0 Spec**: [`2026-11-26_SCORING_ENGINE_3_0.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/archive/audits_and_architecture/2026-11-26_SCORING_ENGINE_3_0.md)  
 > **High-Level Design**: [`HIGH_LEVEL_DESIGN_2_0.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/sys/HIGH_LEVEL_DESIGN_2_0.md)  
 > **Low-Level Design**: [`LOW_LEVEL_DESIGN_2_0.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/sys/LOW_LEVEL_DESIGN_2_0.md)  
 > **Archived Specs**: [`docs/archive/`](file:///Users/yorha/Documents/Trading%20Stuff/docs/archive)  

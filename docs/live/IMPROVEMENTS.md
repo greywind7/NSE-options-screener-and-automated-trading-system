@@ -2,7 +2,7 @@
 
 **Date**: 2026-11-30  
 **Scope**: Remaining Post-Rollout Architectural Evolution, Scoring/Alpha Research, Simulation Speedups, Live Groww Hardening, Claude Audit/Suggestions Triage (`2026-11-28`), and Carried-Over Audit Remediation.  
-**Related Journals**: Daily live milestones live in [`TASKS_DONE.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/live/TASKS_DONE.md) (archived daily — `2026-11-25`..`2026-11-29` in [`2026-11-29_TASKS_DONE.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/archive/2026-11-29_TASKS_DONE.md)); retired `45/51`-track baseline artifacts archived in [`2026-12-02_EXPERIMENT_E10_W3_CAP3_OOS.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/archive/2026-12-02_EXPERIMENT_E10_W3_CAP3_OOS.md) and [`2026-12-02_EXPERIMENT_45_51_LEGACY_SUMMARY.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/archive/2026-12-02_EXPERIMENT_45_51_LEGACY_SUMMARY.md); archived source reviews in [`2026-11-28_CLAUDE_AUDIT.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/archive/2026-11-28_CLAUDE_AUDIT.md) & [`2026-11-28_CLAUDE_SUGGESTIONS.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/archive/2026-11-28_CLAUDE_SUGGESTIONS.md).
+**Related Journals**: Daily live milestones live in [`TASKS_DONE.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/live/TASKS_DONE.md) (archived daily — `2026-11-25`..`2026-11-29` in [`2026-11-29_TASKS_DONE.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/archive/daily_logs/2026-11-29_TASKS_DONE.md)); retired `45/51`-track baseline artifacts archived in [`2026-12-02_EXPERIMENT_E10_W3_CAP3_OOS.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/archive/experiments/pre_cycle1_45_51/2026-12-02_EXPERIMENT_E10_W3_CAP3_OOS.md) and [`2026-12-02_EXPERIMENT_45_51_LEGACY_SUMMARY.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/archive/experiments/pre_cycle1_45_51/2026-12-02_EXPERIMENT_45_51_LEGACY_SUMMARY.md); archived source reviews in [`2026-11-28_CLAUDE_AUDIT.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/archive/audits_and_architecture/2026-11-28_CLAUDE_AUDIT.md) & [`2026-11-28_CLAUDE_SUGGESTIONS.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/archive/audits_and_architecture/2026-11-28_CLAUDE_SUGGESTIONS.md).
 
 ---
 
@@ -140,7 +140,7 @@ Before allocating real capital to [`LiveSuperstructure`](file:///Users/yorha/Doc
 
 ## Part 5 — Carryover Items from Archived Audit (`2026-11-25_SYSTEM_AUDIT_2_0.md`)
 
-All `CRIT-01..05`, `HIGH-01..07`, and most `MED` items from [`2026-11-25_SYSTEM_AUDIT_2_0.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/archive/2026-11-25_SYSTEM_AUDIT_2_0.md) were resolved and logged in [`2026-11-29_TASKS_DONE.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/archive/2026-11-29_TASKS_DONE.md). Only these targeted low/medium items remain:
+All `CRIT-01..05`, `HIGH-01..07`, and most `MED` items from [`2026-11-25_SYSTEM_AUDIT_2_0.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/archive/audits_and_architecture/2026-11-25_SYSTEM_AUDIT_2_0.md) were resolved and logged in [`2026-11-29_TASKS_DONE.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/archive/daily_logs/2026-11-29_TASKS_DONE.md). Only these targeted low/medium items remain:
 
 | ID | Component | Location | Remaining Action |
 |---|---|---|---|
@@ -152,7 +152,7 @@ All `CRIT-01..05`, `HIGH-01..07`, and most `MED` items from [`2026-11-25_SYSTEM_
 
 ## Part 6 — Triage of `CLAUDE_AUDIT.md` & `CLAUDE_SUGGESTIONS.md` (`2026-11-28` Review)
 
-Codebase verification (`2026-11-30`) against archived [`2026-11-28_CLAUDE_AUDIT.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/archive/2026-11-28_CLAUDE_AUDIT.md) and [`2026-11-28_CLAUDE_SUGGESTIONS.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/archive/2026-11-28_CLAUDE_SUGGESTIONS.md):
+Codebase verification (`2026-11-30`) against archived [`2026-11-28_CLAUDE_AUDIT.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/archive/audits_and_architecture/2026-11-28_CLAUDE_AUDIT.md) and [`2026-11-28_CLAUDE_SUGGESTIONS.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/archive/audits_and_architecture/2026-11-28_CLAUDE_SUGGESTIONS.md):
 
 ### A. Misunderstandings, False Alarms & Intentionally Rejected Items (Excluded)
 | ID | Claim in Claude Review | Verification / Disposition |

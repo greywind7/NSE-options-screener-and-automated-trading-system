@@ -5,7 +5,7 @@
 > **Companion Reports & Artifacts**:  
 > - Active Scoring Spec: [`SCORING_ENGINE_3_1.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/sys/SCORING_ENGINE_3_1.md)  
 > - Final 11-Day Statutory-Charge Report: [`SIMULATION_HYPOTHESIS_REPORT.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/live/SIMULATION_HYPOTHESIS_REPORT.md)  
-> - Archived 9-Day Tick-Parity Pre-Charge Report: [`2026-11-28_SIMULATION_HYPOTHESIS_REPORT.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/archive/2026-11-28_SIMULATION_HYPOTHESIS_REPORT.md)  
+> - Archived 9-Day Tick-Parity Pre-Charge Report: [`2026-11-28_SIMULATION_HYPOTHESIS_REPORT.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/archive/experiments/pre_cycle1_45_51/2026-11-28_SIMULATION_HYPOTHESIS_REPORT.md)  
 > - Superseded OOS Runbook (Retired): [`EXPERIMENT_E10_W3_CAP3_OOS.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/live/EXPERIMENT_E10_W3_CAP3_OOS.md)  
 > - Saved JSON Datasets: [`nov16_26_45exp/`](file:///Users/yorha/Documents/Trading%20Stuff/data/experiments/nov16_26_45exp) | [`nov16_27_51exp_tick/`](file:///Users/yorha/Documents/Trading%20Stuff/data/experiments/nov16_27_51exp_tick) | [`nov16_dec01_51exp_charges_runners/`](file:///Users/yorha/Documents/Trading%20Stuff/data/experiments/nov16_dec01_51exp_charges_runners)
 
