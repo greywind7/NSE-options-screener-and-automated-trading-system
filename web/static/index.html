@@ -15,7 +15,8 @@
        ========================================================================= -->
   <header class="header-bar">
     <div class="brand-section">
-      <button type="button" id="sidebar-toggle-btn" class="hamburger-btn" aria-label="Toggle Navigation Menu" aria-expanded="true" title="Collapse / Expand Sidebar">☰</button>
+      <button type="button" id="sidebar-toggle-btn" class="hamburger-btn" aria-label="Toggle Navigation Menu"
+        aria-expanded="true" title="Collapse / Expand Sidebar">☰</button>
       <div class="brand-logo">AG</div>
       <div>
         <span class="brand-title">ANTIGRAVITY</span>
@@ -76,670 +77,294 @@
          ======================================================================= -->
     <main class="main-container">
 
-    <!-- =======================================================================
+      <!-- =======================================================================
          TAB 1: LIVE TELEMETRY & MTM
          ======================================================================= -->
-    <section id="view-live" class="tab-view active">
-      <!-- Live Overview Stat Cards -->
-      <div class="stats-grid">
-        <div class="stat-card">
-          <div class="stat-label">Net P&L (Avg / Track)</div>
-          <div id="live-stat-net-pnl" class="stat-value">₹0.00</div>
-          <div id="live-stat-mtm" class="stat-subtext">MTM: ₹0.00</div>
-        </div>
-        <div class="stat-card">
-          <div class="stat-label">Win Rate</div>
-          <div id="live-stat-win-rate" class="stat-value">0.0%</div>
-          <div class="stat-subtext">Closed Trades (>+2.5%)</div>
-        </div>
-        <div class="stat-card">
-          <div class="stat-label">Active Open Positions</div>
-          <div id="live-stat-open-pos" class="stat-value">0</div>
-          <div class="stat-subtext">Streaming Options Depth</div>
-        </div>
-        <div class="stat-card">
-          <div class="stat-label">Closed Trades</div>
-          <div id="live-stat-closed" class="stat-value">0 Trades</div>
-          <div class="stat-subtext">Journalled Today</div>
-        </div>
-        <div class="stat-card">
-          <div class="stat-label">Est. Brokerage</div>
-          <div id="live-stat-fees" class="stat-value">₹0.00</div>
-          <div class="stat-subtext">₹60 Round-Trip</div>
-        </div>
-      </div>
-
-      <!-- Controls & Mode Filter -->
-      <div class="controls-bar">
-        <div class="filter-group">
-          <span class="filter-label">Filter Execution Mode:</span>
-          <div class="pill-group">
-            <button class="pill-btn live-mode-pill active" data-mode="all">All Modes</button>
-            <button class="pill-btn live-mode-pill" data-mode="paper">Paper</button>
-            <button class="pill-btn live-mode-pill" data-mode="paper_delayed">Paper Delayed</button>
-            <button class="pill-btn live-mode-pill" data-mode="live">Live Broker</button>
-          </div>
-        </div>
-        <div style="font-size:11px; color:var(--text-dim);">
-          Click any track row below to inspect its performance curve and trades.
-        </div>
-      </div>
-
-      <!-- Track Matrix Table -->
-      <div class="table-panel">
-        <div class="panel-header">
-          <div class="panel-title">
-            <span>🔴 Live Strategy Tracks Performance</span>
-          </div>
-        </div>
-        <div class="table-wrapper">
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th>Mode</th>
-                <th>Track Name</th>
-                <th>Open</th>
-                <th class="text-center">Trades</th>
-                <th class="text-center">Wins</th>
-                <th class="text-center">B/E</th>
-                <th class="text-center">Losses</th>
-                <th class="text-center">Win Rate</th>
-                <th class="text-right">Start Budget</th>
-                <th class="text-right">Current Budget</th>
-                <th class="text-right">Gross Realized</th>
-                <th class="text-right">Brokerage</th>
-                <th class="text-right">MTM (Unrealized)</th>
-                <th class="text-right">Net P&L</th>
-              </tr>
-            </thead>
-            <tbody id="live-track-tbody">
-              <tr>
-                <td colspan="14" class="text-center" style="padding:24px; color:var(--text-dim);">Loading active
-                  sessions...</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      <!-- Selected Track Detail Panel -->
-      <div id="live-detail-panel" class="detail-panel" style="display:none;">
-        <div class="detail-header">
-          <div class="detail-title-group">
-            <span id="live-detail-mode-badge" class="badge">MODE</span>
-            <span id="live-detail-title" class="detail-title">Track Name</span>
-          </div>
-          <div>
-            <span class="stat-label">Net Performance:</span>
-            <span id="live-detail-net" class="stat-value" style="font-size:18px; margin-left:8px;">₹0.00</span>
-          </div>
-        </div>
-
-        <!-- Canvas Chart Box -->
-        <div class="chart-box">
-          <div class="chart-header">
-            <span class="chart-title">Intraday Performance Curve (Realized + MTM across the Day)</span>
-            <label class="chart-checkbox-label">
-              <input type="checkbox" id="live-brokerage-toggle" checked />
-              <span>Include Brokerage</span>
-            </label>
-          </div>
-          <canvas id="live-chart-canvas" class="chart-canvas"></canvas>
-        </div>
-
-        <!-- Trades Log Table -->
-        <div class="table-panel">
-          <div class="panel-header">
-            <div class="panel-title"><span>📋 Individual Trade Journal & Active Depth</span></div>
-          </div>
-          <div class="table-wrapper">
-            <table class="data-table">
-              <thead>
-                <tr>
-                  <th>Trade ID</th>
-                  <th class="text-center">Origin / Rule</th>
-                  <th>Symbol</th>
-                  <th>Contract</th>
-                  <th class="text-center">Qty</th>
-                  <th class="text-right">Entry Price</th>
-                  <th class="text-center">Entry Time</th>
-                  <th class="text-right">Exit / Bid</th>
-                  <th class="text-center">Exit Time</th>
-                  <th class="text-center">Status</th>
-                  <th class="text-center">Reason</th>
-                  <th class="text-right">Return %</th>
-                  <th class="text-right">Brokerage</th>
-                  <th class="text-right">Net P&L</th>
-                </tr>
-              </thead>
-              <tbody id="live-trades-tbody"></tbody>
-            </table>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- =======================================================================
-         TAB: LIVE ALERTS & SETUP MONITOR
-         ======================================================================= -->
-    <section id="view-alerts" class="tab-view">
-      <div class="controls-bar">
-        <div class="filter-group">
-          <span class="filter-label">Session Date:</span>
-          <select id="alerts-date-select" class="custom-select"></select>
-        </div>
-        <div class="filter-group">
-          <span class="filter-label">Direction:</span>
-          <div class="pill-group">
-            <button id="alert-dir-all" class="pill-btn alert-dir-pill active" data-dir="all">All</button>
-            <button id="alert-dir-bull" class="pill-btn alert-dir-pill" data-dir="BULL">Bullish 📈</button>
-            <button id="alert-dir-bear" class="pill-btn alert-dir-pill" data-dir="BEAR">Bearish 📉</button>
-          </div>
-        </div>
-        <div class="filter-group" style="flex:1; max-width:300px;">
-          <input type="text" id="alerts-search-input" class="form-input" placeholder="Search symbol or archetype..."
-            style="width:100%;" />
-        </div>
-        <button id="alerts-refresh-btn" class="btn btn-secondary btn-sm" style="margin-left:auto;">
-          <span>🔄 Refresh</span>
-        </button>
-      </div>
-
-      <div class="alerts-container">
-        <!-- Top Section: 5 Latest Alerts -->
-        <div>
-          <div class="panel-header" style="background:transparent; padding:0 0 8px 0; border:none;">
-            <div class="panel-title">
-              <span style="color:var(--accent-red);">🚨 Top 5 Latest Alerts</span>
-              <span class="chart-subtext" style="margin-left:8px;">(Click any card to inspect 5m candlestick chart with
-                trigger point)</span>
-            </div>
-            <span id="alerts-live-status" class="badge">Scanner Active</span>
-          </div>
-          <div id="alerts-latest-cards" class="alerts-top-grid">
-            <div class="text-dim" style="font-size:12px; grid-column:1/-1; padding:20px; text-align:center;">
-              Waiting for incoming setup alerts...
-            </div>
-          </div>
-        </div>
-
-        <!-- Bottom Section: Complete Alerts Journal Table -->
-        <div class="table-panel">
-          <div class="panel-header">
-            <div class="panel-title">
-              <span>📋 All Generated Alerts For Session</span>
-            </div>
-            <span id="alerts-total-badge" class="badge">0 Alerts</span>
-          </div>
-          <div class="table-wrapper">
-            <table class="data-table">
-              <thead>
-                <tr>
-                  <th class="text-center">Time</th>
-                  <th>Symbol</th>
-                  <th class="text-center">Direction</th>
-                  <th>Archetype</th>
-                  <th class="text-right">Trigger Price</th>
-                  <th class="text-right">rVOL</th>
-                  <th class="text-right">CLV</th>
-                  <th class="text-right">ATR</th>
-                  <th class="text-center">Action</th>
-                </tr>
-              </thead>
-              <tbody id="alerts-table-tbody">
-                <tr>
-                  <td colspan="9" class="text-center text-dim" style="padding:24px;">No alerts logged for this date.
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- =======================================================================
-         TAB 2: HISTORICAL REVIEW
-         ======================================================================= -->
-    <section id="view-historical" class="tab-view">
-      <!-- Date Selector & Filter Controls Bar -->
-      <div class="controls-bar">
-        <div class="filter-group">
-          <span class="filter-label">Select Session Date:</span>
-          <select id="historical-date-select" class="custom-select"></select>
-        </div>
-        <div class="filter-group">
-          <span class="filter-label">Filter Mode:</span>
-          <div class="pill-group">
-            <button class="pill-btn hist-mode-pill active" data-mode="all">All Modes</button>
-            <button class="pill-btn hist-mode-pill" data-mode="paper">Paper</button>
-            <button class="pill-btn hist-mode-pill" data-mode="paper_delayed">Paper Delayed</button>
-            <button class="pill-btn hist-mode-pill" data-mode="live">Live</button>
-            <button class="pill-btn hist-mode-pill" data-mode="sim">Sim</button>
-          </div>
-        </div>
-      </div>
-
-      <!-- Historical Overview Stat Cards -->
-      <div class="stats-grid">
-        <div class="stat-card">
-          <div class="stat-label">Net P&L (Avg / Track)</div>
-          <div id="hist-stat-net-pnl" class="stat-value">₹0.00</div>
-          <div class="stat-subtext">Net after Brokerage</div>
-        </div>
-        <div class="stat-card">
-          <div class="stat-label">Win Rate</div>
-          <div id="hist-stat-win-rate" class="stat-value">0.0%</div>
-          <div class="stat-subtext">Return > +2.5%</div>
-        </div>
-        <div class="stat-card">
-          <div class="stat-label">Total Trades</div>
-          <div id="hist-stat-trades" class="stat-value">0 Trades</div>
-          <div class="stat-subtext">Session Total</div>
-        </div>
-        <div class="stat-card">
-          <div class="stat-label">Total Brokerage</div>
-          <div id="hist-stat-fees" class="stat-value">₹0.00</div>
-          <div class="stat-subtext">Estimated Round-Trip</div>
-        </div>
-      </div>
-
-      <!-- Historical Track Matrix Table -->
-      <div class="table-panel">
-        <div class="panel-header">
-          <div class="panel-title">
-            <span>📜 Historical Track Performance Matrix</span>
-          </div>
-        </div>
-        <div class="table-wrapper">
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th>Mode</th>
-                <th>Track Name</th>
-                <th class="text-center">Trades</th>
-                <th class="text-center">Wins</th>
-                <th class="text-center">B/E</th>
-                <th class="text-center">Losses</th>
-                <th class="text-center">Win Rate</th>
-                <th class="text-right">Start Budget</th>
-                <th class="text-right">End Budget</th>
-                <th class="text-right">Gross P&L</th>
-                <th class="text-right">Brokerage</th>
-                <th class="text-right">Net P&L</th>
-              </tr>
-            </thead>
-            <tbody id="hist-track-tbody">
-              <tr>
-                <td colspan="12" class="text-center" style="padding:24px; color:var(--text-dim);">Select a date above to
-                  inspect historical performance.</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      <!-- Historical Detail Panel -->
-      <div id="historical-detail-panel" class="detail-panel" style="display:none;">
-        <div class="detail-header">
-          <div class="detail-title-group">
-            <span id="hist-detail-mode-badge" class="badge">MODE</span>
-            <span id="hist-detail-title" class="detail-title">Track Name</span>
-          </div>
-          <div>
-            <span class="stat-label">Net Performance:</span>
-            <span id="hist-detail-net" class="stat-value" style="font-size:18px; margin-left:8px;">₹0.00</span>
-          </div>
-        </div>
-
-        <!-- Canvas Chart Box -->
-        <div class="chart-box">
-          <div class="chart-header">
-            <span class="chart-title">Intraday Performance Curve Across Historical Session</span>
-            <label class="chart-checkbox-label">
-              <input type="checkbox" id="hist-brokerage-toggle" checked />
-              <span>Include Brokerage</span>
-            </label>
-          </div>
-          <canvas id="historical-chart-canvas" class="chart-canvas"></canvas>
-        </div>
-
-        <!-- Trades Log Table -->
-        <div class="table-panel">
-          <div class="panel-header">
-            <div class="panel-title"><span>📋 Journalled Trades</span></div>
-          </div>
-          <div class="table-wrapper">
-            <table class="data-table">
-              <thead>
-                <tr>
-                  <th>Trade ID</th>
-                  <th class="text-center">Origin / Rule</th>
-                  <th>Symbol</th>
-                  <th>Contract</th>
-                  <th class="text-center">Qty</th>
-                  <th class="text-center">Entry Reason</th>
-                  <th class="text-right">Entry Price</th>
-                  <th class="text-center">Entry Time</th>
-                  <th class="text-right">Exit Price</th>
-                  <th class="text-center">Exit Time</th>
-                  <th class="text-center">Exit Reason</th>
-                  <th class="text-right">Return %</th>
-                  <th class="text-right">Brokerage</th>
-                  <th class="text-right">Net P&L</th>
-                </tr>
-              </thead>
-              <tbody id="hist-trades-tbody"></tbody>
-            </table>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- =======================================================================
-         TAB 3: SIMULATION LAB & TRACK COMPOSER
-         ======================================================================= -->
-    <section id="view-simulation" class="tab-view">
-      <div class="sim-grid">
-        <!-- Sidebar: Global Parameters & Execution Controls -->
-        <aside class="sim-sidebar">
-          <div class="form-card">
-            <div class="panel-title" style="margin-bottom:8px;">
-              <span>⚡ Simulation Target & Budget</span>
-            </div>
-
-            <!-- Mode Toggle: Single Day vs Batch Range -->
-            <div class="sim-mode-toggle">
-              <button type="button" id="sim-type-single-btn" class="sim-mode-btn active">Single Day</button>
-              <button type="button" id="sim-type-batch-btn" class="sim-mode-btn">Batch Range</button>
-            </div>
-
-            <!-- Track Profile Preset Select -->
-            <div class="form-group">
-              <label class="form-label" style="display:flex; justify-content:space-between; align-items:center;">
-                <span>Track Profile Preset</span>
-                <span class="badge"
-                  style="font-size:10px; background:rgba(0,229,255,0.15); color:var(--accent-cyan);">config/tracks</span>
-              </label>
-              <select id="sim-track-profile-select" class="custom-select" style="width:100%;">
-                <option value="default" selected>Default (All Tracks — v1 &amp; v2)</option>
-                <option value="v2">v2 Tracks (New Multi-Regime)</option>
-                <option value="v1">v1 Tracks (Legacy Baseline)</option>
-              </select>
-            </div>
-
-            <!-- Single Date Select -->
-            <div id="sim-single-date-box" class="form-group">
-              <label class="form-label">Simulation Recording Date</label>
-              <select id="sim-date-select" class="custom-select" style="width:100%;"></select>
-            </div>
-
-            <!-- Batch Date Range Select -->
-            <div id="sim-batch-date-box" class="form-group" style="display:none;">
-              <div class="form-row">
-                <div class="form-group">
-                  <label class="form-label">From Date</label>
-                  <select id="sim-from-date-select" class="custom-select" style="width:100%;"></select>
-                </div>
-                <div class="form-group">
-                  <label class="form-label">To Date</label>
-                  <select id="sim-to-date-select" class="custom-select" style="width:100%;"></select>
-                </div>
-              </div>
-            </div>
-
-            <!-- Execution Modes & Cold Run Cache Controls -->
-            <div class="form-group">
-              <label class="form-label">Execution Modes</label>
-              <div class="checkbox-group">
-                <label class="checkbox-label">
-                  <input type="checkbox" id="sim-mode-paper" checked /> Paper
-                </label>
-                <label class="checkbox-label">
-                  <input type="checkbox" id="sim-mode-delayed" checked /> Paper Delayed
-                </label>
-              </div>
-            </div>
-
-            <div class="form-group" style="margin-top:-4px;">
-              <label class="form-label" title="Bypass on-disk simulation cache for checked modes and overwrite stored slot results">Cold Run (Overwrite Disk Cache)</label>
-              <div class="checkbox-group">
-                <label class="checkbox-label" title="Force fresh Paper simulation and overwrite cached entries on disk">
-                  <input type="checkbox" id="sim-cold-paper" /> Cold: Paper
-                </label>
-                <label class="checkbox-label" title="Force fresh Paper Delayed simulation and overwrite cached entries on disk">
-                  <input type="checkbox" id="sim-cold-delayed" /> Cold: Paper Delayed
-                </label>
-              </div>
-            </div>
-
-            <!-- Capital & Delay -->
-            <div class="form-row">
-              <div class="form-group">
-                <label class="form-label">Capital / Track (₹)</label>
-                <input type="number" id="sim-capital" class="form-input" value="250000" />
-              </div>
-              <div class="form-group">
-                <label class="form-label">Min Pole %</label>
-                <input type="number" id="sim-min-pole" class="form-input" value="0.50" step="0.05" />
-              </div>
-            </div>
-
-            <div class="form-row">
-              <div class="form-group">
-                <label class="form-label">Min Delay (ms)</label>
-                <input type="number" id="sim-min-delay" class="form-input" value="200" />
-              </div>
-              <div class="form-group">
-                <label class="form-label">Max Delay (ms)</label>
-                <input type="number" id="sim-max-delay" class="form-input" value="500" />
-              </div>
-            </div>
-
-            <div class="form-row">
-              <div class="form-group">
-                <label class="form-label">Brokerage / Side (₹)</label>
-                <input type="number" id="sim-brokerage" class="form-input" value="20" />
-              </div>
-              <div class="form-group">
-                <label class="form-label">Entry Freeze</label>
-                <input type="text" id="sim-freeze-time" class="form-input" value="15:00" />
-              </div>
-            </div>
-
-            <div class="form-group">
-              <label class="form-label">EOD Square-off Time</label>
-              <input type="text" id="sim-squareoff-time" class="form-input" value="15:15" />
-            </div>
-
-            <!-- Custom Composed Tracks Section -->
-            <div class="form-group" style="margin-top:8px;">
-              <div style="display:flex; justify-content:space-between; align-items:center;">
-                <label class="form-label">Custom Composed Tracks</label>
-                <button type="button" id="sim-add-track-btn" class="btn btn-secondary btn-sm">+ Add Track</button>
-              </div>
-              <div id="sim-custom-tracks-container"
-                style="display:flex; flex-direction:column; gap:6px; margin-top:6px;">
-                <span style="color:var(--text-dim); font-size:11px;">No custom tracks composed yet.</span>
-              </div>
-            </div>
-
-            <!-- Run & Reset Buttons -->
-            <div style="display:flex; flex-direction:column; gap:8px; margin-top:12px;">
-              <button type="button" id="sim-run-btn" class="btn btn-primary" style="padding:12px;">
-                <span>🚀 Run Historical Simulation</span>
-              </button>
-              <button type="button" id="sim-reset-btn" class="btn btn-secondary btn-sm">
-                <span>🔄 Reset to Config Defaults</span>
-              </button>
-              <div id="sim-batch-progress" class="batch-progress-container">
-                <div style="display:flex; justify-content:space-between; font-size:11px; color:var(--text-dim);">
-                  <span id="sim-batch-status-label">Batch Progress</span>
-                  <span id="sim-batch-pct-label">0%</span>
-                </div>
-                <div class="batch-progress-bar-bg">
-                  <div id="sim-batch-bar-fill" class="batch-progress-bar-fill"></div>
-                </div>
-              </div>
-              <div id="sim-status-text" style="font-size:11px; color:var(--text-dim); text-align:center;">
-                Parquet dataset will be cached in memory for instant re-runs.
-              </div>
-            </div>
-          </div>
-
-          <!-- Simulation Runs History List -->
-          <div class="form-card" style="margin-top:2px;">
-            <div class="panel-title" style="display:flex; justify-content:space-between; align-items:center;">
-              <span>📋 Simulation Runs</span>
-              <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
-                <span id="sim-runs-count" class="badge">0 Runs</span>
-                <button type="button" id="sim-open-batch-report-btn" class="btn btn-primary btn-xs"
-                  style="padding:2px 8px; font-size:10px; cursor:pointer;"
-                  title="Generate Cross-Session Batch Report across runs">📊 Batch Report</button>
-                <button type="button" id="sim-clear-runs-btn" class="btn btn-secondary btn-xs"
-                  style="padding:2px 8px; font-size:10px; cursor:pointer;"
-                  title="Clear simulation runs and temporary files">Clear Queue</button>
-              </div>
-            </div>
-            <div id="sim-runs-list" class="sim-runs-list">
-              <div class="text-dim" style="font-size:11px; padding:12px 0; text-align:center;">
-                No simulations launched in this session yet.<br />Configure parameters and click "Run Historical
-                Simulation" above.
-              </div>
-            </div>
-          </div>
-        </aside>
-
-        <!-- Main Area: Configurable Base Tracks -->
-        <main class="sim-main">
-          <!-- Configurable Base Tracks Cards -->
-          <div class="table-panel">
-            <div class="panel-header" style="display:flex; justify-content:space-between; align-items:center;">
-              <div class="panel-title"><span>🛠️ Configure Strategy Archetype Parameters</span></div>
-              <span id="sim-active-profile-tag" class="badge"
-                style="background:rgba(0,229,255,0.15); color:var(--accent-cyan); font-size:11px;">Profile:
-                Default</span>
-            </div>
-            <div id="sim-base-tracks-container" style="padding:14px; display:flex; flex-direction:column; gap:14px;">
-              <!-- Dynamic Base Track Cards populated by simulation_tab.js based on selected profile -->
-            </div>
-          </div>
-        </main>
-      </div>
-    </section>
-
-    <!-- =======================================================================
-         TAB 4: DEDICATED SIMULATION RESULTS VIEW (CLEAN FULL-PAGE TAB)
-         ======================================================================= -->
-    <section id="view-sim-results" class="tab-view">
-      <!-- Sub-View Switcher: Single Run vs Batch Analytics -->
-      <div class="sr-subview-bar">
-        <div class="pill-group">
-          <button type="button" id="sr-subview-single-btn" class="pill-btn active">Single Run Report</button>
-          <button type="button" id="sr-subview-batch-btn" class="pill-btn">📈 Batch Analytics & Multi-Day
-            Report</button>
-        </div>
-        <div style="display:flex; align-items:center; gap:8px;">
-          <button type="button" id="sr-back-to-sim-top-btn" class="btn btn-secondary btn-sm">
-            <span>⚡ Back to Simulation Lab</span>
-          </button>
-        </div>
-      </div>
-
-      <div id="sr-single-view">
-        <!-- Top Run Bar & Action Controls -->
-        <div class="controls-bar" style="margin-bottom:14px; justify-content:space-between; flex-wrap:wrap; gap:10px;">
-          <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
-            <div class="filter-group">
-              <span class="filter-label">Select Simulation Run:</span>
-              <select id="sr-run-select" class="custom-select" style="min-width:240px;"></select>
-            </div>
-            <span id="sr-status-badge" class="badge badge-win">COMPLETED</span>
-            <span id="sr-net-badge" class="badge">₹0.00</span>
-            <span id="sr-runtime-badge" class="chart-subtext">Elapsed: -</span>
-          </div>
-          <div style="display:flex; align-items:center; gap:8px;">
-            <button type="button" id="sr-open-new-tab-btn" class="btn btn-primary btn-sm"
-              title="Open this report in a new clean browser tab">
-              <span>↗ Open in New Browser Tab</span>
-            </button>
-            <button type="button" id="sr-back-to-sim-btn" class="btn btn-secondary btn-sm">
-              <span>⚡ Back to Simulation Lab</span>
-            </button>
-          </div>
-        </div>
-
-        <!-- Parameters Used Hero Drawer -->
-        <div class="form-card srm-params-card">
-          <div style="display:flex; justify-content:space-between; align-items:center;">
-            <span
-              style="font-size:11px; font-weight:700; text-transform:uppercase; color:var(--accent-cyan); letter-spacing:0.5px;">
-              ⚙️ Strategy Parameters Used in This Run
-            </span>
-            <button type="button" id="sr-params-toggle" class="btn btn-secondary btn-sm"
-              style="font-size:10px; padding:2px 8px;">
-              Collapse Parameters ▲
-            </button>
-          </div>
-          <div id="sr-params-body" class="srm-params-body"></div>
-        </div>
-
-        <!-- Executive Stat Cards -->
-        <div class="stats-grid"
-          style="grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); margin-bottom: 14px;">
+      <section id="view-live" class="tab-view active">
+        <!-- Live Overview Stat Cards -->
+        <div class="stats-grid">
           <div class="stat-card">
             <div class="stat-label">Net P&L (Avg / Track)</div>
-            <div id="sr-stat-net-pnl" class="stat-value">₹0.00</div>
-            <div class="stat-subtext">After Brokerage</div>
-          </div>
-          <div class="stat-card">
-            <div class="stat-label">Gross P&L (Avg / Track)</div>
-            <div id="sr-stat-gross-pnl" class="stat-value">₹0.00</div>
-            <div class="stat-subtext">Before Brokerage</div>
+            <div id="live-stat-net-pnl" class="stat-value">₹0.00</div>
+            <div id="live-stat-mtm" class="stat-subtext">MTM: ₹0.00</div>
           </div>
           <div class="stat-card">
             <div class="stat-label">Win Rate</div>
-            <div id="sr-stat-win-rate" class="stat-value">0.0%</div>
-            <div class="stat-subtext">Return &gt; +2.5%</div>
+            <div id="live-stat-win-rate" class="stat-value">0.0%</div>
+            <div class="stat-subtext">Closed Trades (>+2.5%)</div>
           </div>
           <div class="stat-card">
-            <div class="stat-label">Total Trades</div>
-            <div id="sr-stat-trades" class="stat-value">0 Trades</div>
-            <div class="stat-subtext">Session Total</div>
+            <div class="stat-label">Active Open Positions</div>
+            <div id="live-stat-open-pos" class="stat-value">0</div>
+            <div class="stat-subtext">Streaming Options Depth</div>
           </div>
           <div class="stat-card">
-            <div class="stat-label">Total Brokerage</div>
-            <div id="sr-stat-brokerage" class="stat-value">₹0.00</div>
-            <div class="stat-subtext">Round-Trip Total</div>
+            <div class="stat-label">Closed Trades</div>
+            <div id="live-stat-closed" class="stat-value">0 Trades</div>
+            <div class="stat-subtext">Journalled Today</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">Est. Brokerage</div>
+            <div id="live-stat-fees" class="stat-value">₹0.00</div>
+            <div class="stat-subtext">₹60 Round-Trip</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">Avg System Latency</div>
+            <div id="live-stat-latency" class="stat-value">- ms</div>
+            <div id="live-stat-latency-sub" class="stat-subtext">Tick → Order (BUY/SELL/MOD)</div>
           </div>
         </div>
 
-        <!-- Mode Filter Bar -->
-        <div class="controls-bar" style="margin-bottom:14px;">
+        <!-- Controls & Mode Filter -->
+        <div class="controls-bar">
           <div class="filter-group">
-            <span class="filter-label">Filter Results by Mode:</span>
+            <span class="filter-label">Filter Execution Mode:</span>
             <div class="pill-group">
-              <button class="pill-btn sr-mode-pill active" data-mode="all">All Modes</button>
-              <button class="pill-btn sr-mode-pill" data-mode="paper">Paper</button>
-              <button class="pill-btn sr-mode-pill" data-mode="paper_delayed">Paper Delayed</button>
+              <button class="pill-btn live-mode-pill active" data-mode="all">All Modes</button>
+              <button class="pill-btn live-mode-pill" data-mode="paper">Paper</button>
+              <button class="pill-btn live-mode-pill" data-mode="paper_delayed">Paper Delayed</button>
+              <button class="pill-btn live-mode-pill" data-mode="live">Live Broker</button>
             </div>
           </div>
           <div style="font-size:11px; color:var(--text-dim);">
-            Click any track row below to view its simulated performance curve and trades.
+            Click any track row below to inspect its performance curve and trades.
           </div>
         </div>
 
-        <!-- Results Matrix Table (Full-Width, Unconstrained Scroll) -->
+        <!-- Track Matrix Table -->
         <div class="table-panel">
           <div class="panel-header">
-            <div class="panel-title"><span>📊 Simulation Results Matrix</span></div>
+            <div class="panel-title">
+              <span>🔴 Live Strategy Tracks Performance</span>
+            </div>
           </div>
           <div class="table-wrapper">
             <table class="data-table">
               <thead>
                 <tr>
                   <th>Mode</th>
-                  <th>Track</th>
+                  <th>Track Name</th>
+                  <th>Open</th>
+                  <th class="text-center">Trades</th>
+                  <th class="text-center">Wins</th>
+                  <th class="text-center">B/E</th>
+                  <th class="text-center">Losses</th>
+                  <th class="text-center">Win Rate</th>
+                  <th class="text-right">Start Budget</th>
+                  <th class="text-right">Current Budget</th>
+                  <th class="text-right">Gross Realized</th>
+                  <th class="text-right">Brokerage</th>
+                  <th class="text-right">MTM (Unrealized)</th>
+                  <th class="text-right">Net P&L</th>
+                </tr>
+              </thead>
+              <tbody id="live-track-tbody">
+                <tr>
+                  <td colspan="14" class="text-center" style="padding:24px; color:var(--text-dim);">Loading active
+                    sessions...</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Selected Track Detail Panel -->
+        <div id="live-detail-panel" class="detail-panel" style="display:none;">
+          <div class="detail-header">
+            <div class="detail-title-group">
+              <span id="live-detail-mode-badge" class="badge">MODE</span>
+              <span id="live-detail-title" class="detail-title">Track Name</span>
+            </div>
+            <div>
+              <span class="stat-label">Net Performance:</span>
+              <span id="live-detail-net" class="stat-value" style="font-size:18px; margin-left:8px;">₹0.00</span>
+            </div>
+          </div>
+
+          <!-- Canvas Chart Box -->
+          <div class="chart-box">
+            <div class="chart-header">
+              <span class="chart-title">Intraday Performance Curve (Realized + MTM across the Day)</span>
+              <label class="chart-checkbox-label">
+                <input type="checkbox" id="live-brokerage-toggle" checked />
+                <span>Include Brokerage</span>
+              </label>
+            </div>
+            <canvas id="live-chart-canvas" class="chart-canvas"></canvas>
+          </div>
+
+          <!-- Trades Log Table -->
+          <div class="table-panel">
+            <div class="panel-header">
+              <div class="panel-title"><span>📋 Individual Trade Journal & Active Depth</span></div>
+            </div>
+            <div class="table-wrapper">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Trade ID</th>
+                    <th class="text-center">Origin / Rule</th>
+                    <th>Symbol</th>
+                    <th>Contract</th>
+                    <th class="text-center">Qty</th>
+                    <th class="text-right">Entry Price</th>
+                    <th class="text-center">Entry Time</th>
+                    <th class="text-right">Exit / Bid</th>
+                    <th class="text-center">Exit Time</th>
+                    <th class="text-center">Status</th>
+                    <th class="text-center">Reason</th>
+                    <th class="text-right">Return %</th>
+                    <th class="text-right">Brokerage</th>
+                    <th class="text-right">Net P&L</th>
+                  </tr>
+                </thead>
+                <tbody id="live-trades-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- =======================================================================
+         TAB: LIVE ALERTS & SETUP MONITOR
+         ======================================================================= -->
+      <section id="view-alerts" class="tab-view">
+        <div class="controls-bar">
+          <div class="filter-group">
+            <span class="filter-label">Session Date:</span>
+            <select id="alerts-date-select" class="custom-select"></select>
+          </div>
+          <div class="filter-group">
+            <span class="filter-label">Direction:</span>
+            <div class="pill-group">
+              <button id="alert-dir-all" class="pill-btn alert-dir-pill active" data-dir="all">All</button>
+              <button id="alert-dir-bull" class="pill-btn alert-dir-pill" data-dir="BULL">Bullish 📈</button>
+              <button id="alert-dir-bear" class="pill-btn alert-dir-pill" data-dir="BEAR">Bearish 📉</button>
+            </div>
+          </div>
+          <div class="filter-group" style="flex:1; max-width:300px;">
+            <input type="text" id="alerts-search-input" class="form-input" placeholder="Search symbol or archetype..."
+              style="width:100%;" />
+          </div>
+          <button id="alerts-refresh-btn" class="btn btn-secondary btn-sm" style="margin-left:auto;">
+            <span>🔄 Refresh</span>
+          </button>
+        </div>
+
+        <div class="alerts-container">
+          <!-- Top Section: 5 Latest Alerts -->
+          <div>
+            <div class="panel-header" style="background:transparent; padding:0 0 8px 0; border:none;">
+              <div class="panel-title">
+                <span style="color:var(--accent-red);">🚨 Top 5 Latest Alerts</span>
+                <span class="chart-subtext" style="margin-left:8px;">(Click any card to inspect 5m candlestick chart
+                  with
+                  trigger point)</span>
+              </div>
+              <span id="alerts-live-status" class="badge">Scanner Active</span>
+            </div>
+            <div id="alerts-latest-cards" class="alerts-top-grid">
+              <div class="text-dim" style="font-size:12px; grid-column:1/-1; padding:20px; text-align:center;">
+                Waiting for incoming setup alerts...
+              </div>
+            </div>
+          </div>
+
+          <!-- Bottom Section: Complete Alerts Journal Table -->
+          <div class="table-panel">
+            <div class="panel-header">
+              <div class="panel-title">
+                <span>📋 All Generated Alerts For Session</span>
+              </div>
+              <span id="alerts-total-badge" class="badge">0 Alerts</span>
+            </div>
+            <div class="table-wrapper">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th class="text-center">Time</th>
+                    <th>Symbol</th>
+                    <th class="text-center">Direction</th>
+                    <th>Archetype</th>
+                    <th class="text-right">Trigger Price</th>
+                    <th class="text-right">rVOL</th>
+                    <th class="text-right">CLV</th>
+                    <th class="text-right">ATR</th>
+                    <th>Qualifying Options (RMS)</th>
+                    <th class="text-center">Action</th>
+                  </tr>
+                </thead>
+                <tbody id="alerts-table-tbody">
+                  <tr>
+                    <td colspan="10" class="text-center text-dim" style="padding:24px;">No alerts logged for this date.
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- =======================================================================
+         TAB 2: HISTORICAL REVIEW
+         ======================================================================= -->
+      <section id="view-historical" class="tab-view">
+        <!-- Date Selector & Filter Controls Bar -->
+        <div class="controls-bar">
+          <div class="filter-group">
+            <span class="filter-label">Select Session Date:</span>
+            <select id="historical-date-select" class="custom-select"></select>
+          </div>
+          <div class="filter-group">
+            <span class="filter-label">Filter Mode:</span>
+            <div class="pill-group">
+              <button class="pill-btn hist-mode-pill active" data-mode="all">All Modes</button>
+              <button class="pill-btn hist-mode-pill" data-mode="paper">Paper</button>
+              <button class="pill-btn hist-mode-pill" data-mode="paper_delayed">Paper Delayed</button>
+              <button class="pill-btn hist-mode-pill" data-mode="live">Live</button>
+              <button class="pill-btn hist-mode-pill" data-mode="sim">Sim</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Historical Overview Stat Cards -->
+        <div class="stats-grid">
+          <div class="stat-card">
+            <div class="stat-label">Net P&L (Avg / Track)</div>
+            <div id="hist-stat-net-pnl" class="stat-value">₹0.00</div>
+            <div class="stat-subtext">Net after Brokerage</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">Win Rate</div>
+            <div id="hist-stat-win-rate" class="stat-value">0.0%</div>
+            <div class="stat-subtext">Return > +2.5%</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">Total Trades</div>
+            <div id="hist-stat-trades" class="stat-value">0 Trades</div>
+            <div class="stat-subtext">Session Total</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">Total Brokerage</div>
+            <div id="hist-stat-fees" class="stat-value">₹0.00</div>
+            <div class="stat-subtext">Estimated Round-Trip</div>
+          </div>
+        </div>
+
+        <!-- Historical Track Matrix Table -->
+        <div class="table-panel">
+          <div class="panel-header">
+            <div class="panel-title">
+              <span>📜 Historical Track Performance Matrix</span>
+            </div>
+          </div>
+          <div class="table-wrapper">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Mode</th>
+                  <th>Track Name</th>
                   <th class="text-center">Trades</th>
                   <th class="text-center">Wins</th>
                   <th class="text-center">B/E</th>
@@ -750,59 +375,55 @@
                   <th class="text-right">Gross P&L</th>
                   <th class="text-right">Brokerage</th>
                   <th class="text-right">Net P&L</th>
-                  <th class="text-right">Return %</th>
                 </tr>
               </thead>
-              <tbody id="sr-matrix-tbody"></tbody>
+              <tbody id="hist-track-tbody">
+                <tr>
+                  <td colspan="12" class="text-center" style="padding:24px; color:var(--text-dim);">Select a date above
+                    to
+                    inspect historical performance.</td>
+                </tr>
+              </tbody>
             </table>
           </div>
         </div>
 
-        <!-- Drilldown Detail Panel (Performance Curve & Trades) -->
-        <div id="sr-detail-panel" class="detail-panel" style="display:none; margin-top:14px;">
+        <!-- Historical Detail Panel -->
+        <div id="historical-detail-panel" class="detail-panel" style="display:none;">
           <div class="detail-header">
             <div class="detail-title-group">
-              <span id="sr-detail-mode-badge" class="badge">MODE</span>
-              <span id="sr-detail-title" class="detail-title">Track Name</span>
+              <span id="hist-detail-mode-badge" class="badge">MODE</span>
+              <span id="hist-detail-title" class="detail-title">Track Name</span>
             </div>
             <div>
               <span class="stat-label">Net Performance:</span>
-              <span id="sr-detail-net" class="stat-value" style="font-size:18px; margin-left:8px;">₹0.00</span>
+              <span id="hist-detail-net" class="stat-value" style="font-size:18px; margin-left:8px;">₹0.00</span>
             </div>
           </div>
 
-          <!-- Canvas Curve -->
+          <!-- Canvas Chart Box -->
           <div class="chart-box">
             <div class="chart-header">
-              <span class="chart-title">Simulated Intraday Cumulative P&L Curve</span>
-              <div style="display:flex; align-items:center; gap:12px;">
-                <div class="pill-group">
-                  <button type="button" id="sr-aspect-square" class="pill-btn active">1:1 Square</button>
-                  <button type="button" id="sr-aspect-wide" class="pill-btn">Wide</button>
-                </div>
-                <label class="chart-checkbox-label">
-                  <input type="checkbox" id="sr-brokerage-toggle" checked />
-                  <span>Include Brokerage</span>
-                </label>
-              </div>
+              <span class="chart-title">Intraday Performance Curve Across Historical Session</span>
+              <label class="chart-checkbox-label">
+                <input type="checkbox" id="hist-brokerage-toggle" checked />
+                <span>Include Brokerage</span>
+              </label>
             </div>
-            <div id="sr-curve-wrapper" class="chart-square-wrapper">
-              <canvas id="sr-chart-canvas" class="chart-canvas chart-square"></canvas>
-            </div>
+            <canvas id="historical-chart-canvas" class="chart-canvas"></canvas>
           </div>
 
-          <!-- Simulated Trade Log Table -->
+          <!-- Trades Log Table -->
           <div class="table-panel">
             <div class="panel-header">
-              <div class="panel-title">
-                <span>📋 Simulated Trades Executed (Click any trade to inspect 5m Candle Charts)</span>
-              </div>
+              <div class="panel-title"><span>📋 Journalled Trades</span></div>
             </div>
             <div class="table-wrapper">
               <table class="data-table">
                 <thead>
                   <tr>
                     <th>Trade ID</th>
+                    <th class="text-center">Origin / Rule</th>
                     <th>Symbol</th>
                     <th>Contract</th>
                     <th class="text-center">Qty</th>
@@ -817,664 +438,1128 @@
                     <th class="text-right">Net P&L</th>
                   </tr>
                 </thead>
-                <tbody id="sr-trades-tbody"></tbody>
+                <tbody id="hist-trades-tbody"></tbody>
               </table>
             </div>
           </div>
         </div>
-      </div> <!-- end sr-single-view -->
+      </section>
 
-      <!-- ===================================================================
+      <!-- =======================================================================
+         TAB 3: SIMULATION LAB & TRACK COMPOSER
+         ======================================================================= -->
+      <section id="view-simulation" class="tab-view">
+        <div class="sim-grid">
+          <!-- Sidebar: Global Parameters & Execution Controls -->
+          <aside class="sim-sidebar">
+            <div class="form-card">
+              <div class="panel-title" style="margin-bottom:8px;">
+                <span>⚡ Simulation Target & Budget</span>
+              </div>
+
+              <!-- Mode Toggle: Single Day vs Batch Range -->
+              <div class="sim-mode-toggle">
+                <button type="button" id="sim-type-single-btn" class="sim-mode-btn active">Single Day</button>
+                <button type="button" id="sim-type-batch-btn" class="sim-mode-btn">Batch Range</button>
+              </div>
+
+              <!-- Track Profile Preset Select -->
+              <div class="form-group">
+                <label class="form-label" style="display:flex; justify-content:space-between; align-items:center;">
+                  <span>Track Profile Preset</span>
+                  <span class="badge"
+                    style="font-size:10px; background:rgba(0,229,255,0.15); color:var(--accent-cyan);">config/tracks</span>
+                </label>
+                <select id="sim-track-profile-select" class="custom-select" style="width:100%;">
+                  <option value="default" selected>Default (All Tracks — v1 &amp; v2)</option>
+                  <option value="v2">v2 Tracks (New Multi-Regime)</option>
+                  <option value="v1">v1 Tracks (Legacy Baseline)</option>
+                </select>
+              </div>
+
+              <!-- Single Date Select -->
+              <div id="sim-single-date-box" class="form-group">
+                <label class="form-label">Simulation Recording Date</label>
+                <select id="sim-date-select" class="custom-select" style="width:100%;"></select>
+              </div>
+
+              <!-- Batch Date Range Select -->
+              <div id="sim-batch-date-box" class="form-group" style="display:none;">
+                <div class="form-row">
+                  <div class="form-group">
+                    <label class="form-label">From Date</label>
+                    <select id="sim-from-date-select" class="custom-select" style="width:100%;"></select>
+                  </div>
+                  <div class="form-group">
+                    <label class="form-label">To Date</label>
+                    <select id="sim-to-date-select" class="custom-select" style="width:100%;"></select>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Execution Modes & Cold Run Cache Controls -->
+              <div class="form-group">
+                <label class="form-label">Execution Modes</label>
+                <div class="checkbox-group">
+                  <label class="checkbox-label">
+                    <input type="checkbox" id="sim-mode-paper" checked /> Paper
+                  </label>
+                  <label class="checkbox-label">
+                    <input type="checkbox" id="sim-mode-delayed" checked /> Paper Delayed
+                  </label>
+                </div>
+              </div>
+
+              <div class="form-group" style="margin-top:-4px;">
+                <label class="form-label"
+                  title="Bypass on-disk simulation cache for checked modes and overwrite stored slot results">Cold Run
+                  (Overwrite Disk Cache)</label>
+                <div class="checkbox-group">
+                  <label class="checkbox-label"
+                    title="Force fresh Paper simulation and overwrite cached entries on disk">
+                    <input type="checkbox" id="sim-cold-paper" /> Cold: Paper
+                  </label>
+                  <label class="checkbox-label"
+                    title="Force fresh Paper Delayed simulation and overwrite cached entries on disk">
+                    <input type="checkbox" id="sim-cold-delayed" /> Cold: Paper Delayed
+                  </label>
+                </div>
+              </div>
+
+              <!-- Capital & Delay -->
+              <div class="form-row">
+                <div class="form-group">
+                  <label class="form-label">Capital / Track (₹ or comma list)</label>
+                  <input type="text" id="sim-capital" class="form-input" value="250000"
+                    title="Single capital (250000) or comma-separated multi-capitals (100000, 250000, 500000)" />
+                </div>
+                <div class="form-group">
+                  <label class="form-label">Min Pole %</label>
+                  <input type="number" id="sim-min-pole" class="form-input" value="0.50" step="0.05" />
+                </div>
+              </div>
+
+              <div class="form-row">
+                <div class="form-group">
+                  <label class="form-label">Min Delay (ms)</label>
+                  <input type="number" id="sim-min-delay" class="form-input" value="200" />
+                </div>
+                <div class="form-group">
+                  <label class="form-label">Max Delay (ms)</label>
+                  <input type="number" id="sim-max-delay" class="form-input" value="500" />
+                </div>
+              </div>
+
+              <div class="form-row">
+                <div class="form-group">
+                  <label class="form-label">Brokerage / Side (₹)</label>
+                  <input type="number" id="sim-brokerage" class="form-input" value="20" />
+                </div>
+                <div class="form-group">
+                  <label class="form-label">Entry Freeze</label>
+                  <input type="text" id="sim-freeze-time" class="form-input" value="15:00" />
+                </div>
+              </div>
+
+              <div class="form-group">
+                <label class="form-label">EOD Square-off Time</label>
+                <input type="text" id="sim-squareoff-time" class="form-input" value="15:15" />
+              </div>
+
+              <!-- Custom Composed Tracks Section -->
+              <div class="form-group" style="margin-top:8px;">
+                <div style="display:flex; justify-content:space-between; align-items:center;">
+                  <label class="form-label">Custom Composed Tracks</label>
+                  <button type="button" id="sim-add-track-btn" class="btn btn-secondary btn-sm">+ Add Track</button>
+                </div>
+                <div id="sim-custom-tracks-container"
+                  style="display:flex; flex-direction:column; gap:6px; margin-top:6px;">
+                  <span style="color:var(--text-dim); font-size:11px;">No custom tracks composed yet.</span>
+                </div>
+              </div>
+
+              <!-- Run & Reset Buttons -->
+              <div style="display:flex; flex-direction:column; gap:8px; margin-top:12px;">
+                <button type="button" id="sim-run-btn" class="btn btn-primary" style="padding:12px;">
+                  <span>🚀 Run Historical Simulation</span>
+                </button>
+                <button type="button" id="sim-reset-btn" class="btn btn-secondary btn-sm">
+                  <span>🔄 Reset to Config Defaults</span>
+                </button>
+                <div id="sim-batch-progress" class="batch-progress-container">
+                  <div style="display:flex; justify-content:space-between; font-size:11px; color:var(--text-dim);">
+                    <span id="sim-batch-status-label">Batch Progress</span>
+                    <span id="sim-batch-pct-label">0%</span>
+                  </div>
+                  <div class="batch-progress-bar-bg">
+                    <div id="sim-batch-bar-fill" class="batch-progress-bar-fill"></div>
+                  </div>
+                </div>
+                <div id="sim-status-text" style="font-size:11px; color:var(--text-dim); text-align:center;">
+                  Parquet dataset will be cached in memory for instant re-runs.
+                </div>
+              </div>
+            </div>
+
+            <!-- Simulation Runs History List -->
+            <div class="form-card" style="margin-top:2px;">
+              <div class="panel-title" style="display:flex; justify-content:space-between; align-items:center;">
+                <span>📋 Simulation Runs</span>
+                <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                  <span id="sim-runs-count" class="badge">0 Runs</span>
+                  <button type="button" id="sim-open-batch-report-btn" class="btn btn-primary btn-xs"
+                    style="padding:2px 8px; font-size:10px; cursor:pointer;"
+                    title="Generate Cross-Session Batch Report across runs">📊 Batch Report</button>
+                  <button type="button" id="sim-clear-runs-btn" class="btn btn-secondary btn-xs"
+                    style="padding:2px 8px; font-size:10px; cursor:pointer;"
+                    title="Clear simulation runs and temporary files">Clear Queue</button>
+                  <button type="button" id="sim-clear-cache-btn" class="btn btn-secondary btn-xs"
+                    style="padding:2px 8px; font-size:10px; cursor:pointer; border-color:rgba(245,158,11,0.45); color:var(--accent-amber);"
+                    title="Invalidate local SimDiskCache files when scoring/strategy rules change">Clear Cache</button>
+                </div>
+              </div>
+              <div id="sim-runs-list" class="sim-runs-list">
+                <div class="text-dim" style="font-size:11px; padding:12px 0; text-align:center;">
+                  No simulations launched in this session yet.<br />Configure parameters and click "Run Historical
+                  Simulation" above.
+                </div>
+              </div>
+            </div>
+          </aside>
+
+          <!-- Main Area: Configurable Base Tracks -->
+          <main class="sim-main">
+            <!-- Configurable Base Tracks Cards -->
+            <div class="table-panel">
+              <div class="panel-header" style="display:flex; justify-content:space-between; align-items:center;">
+                <div class="panel-title"><span>🛠️ Configure Strategy Archetype Parameters</span></div>
+                <span id="sim-active-profile-tag" class="badge"
+                  style="background:rgba(0,229,255,0.15); color:var(--accent-cyan); font-size:11px;">Profile:
+                  Default</span>
+              </div>
+              <div id="sim-base-tracks-container" style="padding:14px; display:flex; flex-direction:column; gap:14px;">
+                <!-- Dynamic Base Track Cards populated by simulation_tab.js based on selected profile -->
+              </div>
+            </div>
+          </main>
+        </div>
+      </section>
+
+      <!-- =======================================================================
+         TAB 4: DEDICATED SIMULATION RESULTS VIEW (CLEAN FULL-PAGE TAB)
+         ======================================================================= -->
+      <section id="view-sim-results" class="tab-view">
+        <!-- Sub-View Switcher: Single Run vs Batch Analytics -->
+        <div class="sr-subview-bar">
+          <div class="pill-group">
+            <button type="button" id="sr-subview-single-btn" class="pill-btn active">Single Run Report</button>
+            <button type="button" id="sr-subview-batch-btn" class="pill-btn">📈 Batch Analytics & Multi-Day
+              Report</button>
+          </div>
+          <div style="display:flex; align-items:center; gap:8px;">
+            <button type="button" id="sr-back-to-sim-top-btn" class="btn btn-secondary btn-sm">
+              <span>⚡ Back to Simulation Lab</span>
+            </button>
+          </div>
+        </div>
+
+        <div id="sr-single-view">
+          <!-- Top Run Bar & Action Controls -->
+          <div class="controls-bar"
+            style="margin-bottom:14px; justify-content:space-between; flex-wrap:wrap; gap:10px;">
+            <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
+              <div class="filter-group">
+                <span class="filter-label">Select Simulation Run:</span>
+                <select id="sr-run-select" class="custom-select" style="min-width:240px;"></select>
+              </div>
+              <span id="sr-status-badge" class="badge badge-win">COMPLETED</span>
+              <span id="sr-net-badge" class="badge">₹0.00</span>
+              <span id="sr-runtime-badge" class="chart-subtext">Elapsed: -</span>
+            </div>
+            <div style="display:flex; align-items:center; gap:8px;">
+              <button type="button" id="sr-open-new-tab-btn" class="btn btn-primary btn-sm"
+                title="Open this report in a new clean browser tab">
+                <span>↗ Open in New Browser Tab</span>
+              </button>
+              <button type="button" id="sr-back-to-sim-btn" class="btn btn-secondary btn-sm">
+                <span>⚡ Back to Simulation Lab</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Parameters Used Hero Drawer -->
+          <div class="form-card srm-params-card">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <span
+                style="font-size:11px; font-weight:700; text-transform:uppercase; color:var(--accent-cyan); letter-spacing:0.5px;">
+                ⚙️ Strategy Parameters Used in This Run
+              </span>
+              <button type="button" id="sr-params-toggle" class="btn btn-secondary btn-sm"
+                style="font-size:10px; padding:2px 8px;">
+                Collapse Parameters ▲
+              </button>
+            </div>
+            <div id="sr-params-body" class="srm-params-body"></div>
+          </div>
+
+          <!-- Executive Stat Cards -->
+          <div class="stats-grid"
+            style="grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); margin-bottom: 14px;">
+            <div class="stat-card">
+              <div class="stat-label">Net P&L (Avg / Track)</div>
+              <div id="sr-stat-net-pnl" class="stat-value">₹0.00</div>
+              <div class="stat-subtext">After Brokerage</div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-label">Gross P&L (Avg / Track)</div>
+              <div id="sr-stat-gross-pnl" class="stat-value">₹0.00</div>
+              <div class="stat-subtext">Before Brokerage</div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-label">Win Rate</div>
+              <div id="sr-stat-win-rate" class="stat-value">0.0%</div>
+              <div class="stat-subtext">Return &gt; +2.5%</div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-label">Total Trades</div>
+              <div id="sr-stat-trades" class="stat-value">0 Trades</div>
+              <div class="stat-subtext">Session Total</div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-label">Total Brokerage</div>
+              <div id="sr-stat-brokerage" class="stat-value">₹0.00</div>
+              <div class="stat-subtext">Round-Trip Total</div>
+            </div>
+          </div>
+
+          <!-- Mode Filter Bar -->
+          <div class="controls-bar" style="margin-bottom:14px;">
+            <div class="filter-group">
+              <span class="filter-label">Filter Results by Mode:</span>
+              <div class="pill-group">
+                <button class="pill-btn sr-mode-pill active" data-mode="all">All Modes</button>
+                <button class="pill-btn sr-mode-pill" data-mode="paper">Paper</button>
+                <button class="pill-btn sr-mode-pill" data-mode="paper_delayed">Paper Delayed</button>
+              </div>
+            </div>
+            <div style="font-size:11px; color:var(--text-dim);">
+              Click any track row below to view its simulated performance curve and trades.
+            </div>
+          </div>
+
+          <!-- Results Matrix Table (Full-Width, Unconstrained Scroll) -->
+          <div class="table-panel">
+            <div class="panel-header">
+              <div class="panel-title"><span>📊 Simulation Results Matrix</span></div>
+            </div>
+            <div class="table-wrapper">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Mode</th>
+                    <th>Track</th>
+                    <th class="text-center">Trades</th>
+                    <th class="text-center">Wins</th>
+                    <th class="text-center">B/E</th>
+                    <th class="text-center">Losses</th>
+                    <th class="text-center">Win Rate</th>
+                    <th class="text-right">Start Budget</th>
+                    <th class="text-right">End Budget</th>
+                    <th class="text-right">Gross P&L</th>
+                    <th class="text-right">Brokerage</th>
+                    <th class="text-right">Net P&L</th>
+                    <th class="text-right">Return %</th>
+                  </tr>
+                </thead>
+                <tbody id="sr-matrix-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Drilldown Detail Panel (Performance Curve & Trades) -->
+          <div id="sr-detail-panel" class="detail-panel" style="display:none; margin-top:14px;">
+            <div class="detail-header">
+              <div class="detail-title-group">
+                <span id="sr-detail-mode-badge" class="badge">MODE</span>
+                <span id="sr-detail-title" class="detail-title">Track Name</span>
+              </div>
+              <div>
+                <span class="stat-label">Net Performance:</span>
+                <span id="sr-detail-net" class="stat-value" style="font-size:18px; margin-left:8px;">₹0.00</span>
+              </div>
+            </div>
+
+            <!-- Canvas Curve -->
+            <div class="chart-box">
+              <div class="chart-header">
+                <span class="chart-title">Simulated Intraday Cumulative P&L Curve</span>
+                <div style="display:flex; align-items:center; gap:12px;">
+                  <div class="pill-group">
+                    <button type="button" id="sr-aspect-square" class="pill-btn active">1:1 Square</button>
+                    <button type="button" id="sr-aspect-wide" class="pill-btn">Wide</button>
+                  </div>
+                  <label class="chart-checkbox-label">
+                    <input type="checkbox" id="sr-brokerage-toggle" checked />
+                    <span>Include Brokerage</span>
+                  </label>
+                </div>
+              </div>
+              <div id="sr-curve-wrapper" class="chart-square-wrapper">
+                <canvas id="sr-chart-canvas" class="chart-canvas chart-square"></canvas>
+              </div>
+            </div>
+
+            <!-- Simulated Trade Log Table -->
+            <div class="table-panel">
+              <div class="panel-header">
+                <div class="panel-title">
+                  <span>📋 Simulated Trades Executed (Click any trade to inspect 5m Candle Charts)</span>
+                </div>
+              </div>
+              <div class="table-wrapper">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Trade ID</th>
+                      <th>Symbol</th>
+                      <th>Contract</th>
+                      <th class="text-center">Qty</th>
+                      <th class="text-center">Entry Reason</th>
+                      <th class="text-right">Entry Price</th>
+                      <th class="text-center">Entry Time</th>
+                      <th class="text-right">Exit Price</th>
+                      <th class="text-center">Exit Time</th>
+                      <th class="text-center">Exit Reason</th>
+                      <th class="text-right">Return %</th>
+                      <th class="text-right">Brokerage</th>
+                      <th class="text-right">Net P&L</th>
+                    </tr>
+                  </thead>
+                  <tbody id="sr-trades-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div> <!-- end sr-single-view -->
+
+        <!-- ===================================================================
            BATCH SIMULATION REPORT VIEW (CROSS-SESSION METRICS & REGIME)
            =================================================================== -->
-      <div id="sr-batch-view" style="display:none;">
-        <!-- Batch Top Controls -->
-        <div class="controls-bar" style="margin-bottom:14px; justify-content:space-between; flex-wrap:wrap; gap:10px;">
-          <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-            <div class="filter-group">
-              <span class="filter-label">Batch:</span>
-              <select id="br-batch-select" class="custom-select" style="min-width:220px;">
-                <option value="__all__">All Runs (Latest Per Date)</option>
-              </select>
-            </div>
-            <div class="filter-group">
-              <span class="filter-label">Rank Objective:</span>
-              <select id="br-rank-select" class="custom-select">
-                <option value="net_pnl">Total Net P&amp;L</option>
-                <option value="consistency">Most Consistent (45° Slope)</option>
-                <option value="max_green_days">Max Green Days %</option>
-                <option value="calmar">Calmar (Ret / MaxDD)</option>
-                <option value="profit_factor">Profit Factor</option>
-                <option value="expectancy">Expectancy (₹/Trade)</option>
-                <option value="lowest_maxdd">Lowest Max DD %</option>
-                <option value="delayed_retention">Delayed Retention %</option>
-                <option value="sharpe">Daily Sharpe</option>
-              </select>
-            </div>
-            <div class="filter-group">
-              <span class="filter-label">Window:</span>
-              <select id="br-window-select" class="custom-select">
-                <option value="ALL">Full Session (09:15-15:20)</option>
-                <option value="OPENING">Opening (09:15-11:30)</option>
-                <option value="MIDDAY">Midday (11:30-13:30)</option>
-                <option value="CLOSING">Closing (13:30-15:20)</option>
-              </select>
-            </div>
-          </div>
-          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-            <button type="button" id="br-create-batch-btn" class="btn btn-secondary btn-sm"
-              title="Snapshot currently completed runs into a saved named Batch for comparison">
-              <span>+ Snapshot Batch</span>
-            </button>
-            <button type="button" id="br-export-md-btn" class="btn btn-secondary btn-sm">
-              <span>⬇ Markdown</span>
-            </button>
-            <button type="button" id="br-export-csv-btn" class="btn btn-primary btn-sm">
-              <span>⬇ CSV</span>
-            </button>
-          </div>
-        </div>
-
-        <!-- Executive Batch Summary Strip -->
-        <div class="stats-grid"
-          style="grid-template-columns: repeat(auto-fit, minmax(155px, 1fr)); margin-bottom:14px;">
-          <div class="stat-card">
-            <div class="stat-label">Sessions Analyzed</div>
-            <div id="br-stat-sessions" class="stat-value">0 / 0</div>
-            <div id="br-stat-daterange" class="stat-subtext">-</div>
-          </div>
-          <div class="stat-card">
-            <div class="stat-label">Portfolio Avg Net P&amp;L</div>
-            <div id="br-stat-net-pnl" class="stat-value">₹0.00</div>
-            <div id="br-stat-gross-pnl" class="stat-subtext">Gross: ₹0.00</div>
-          </div>
-          <div class="stat-card">
-            <div class="stat-label">Portfolio Max DD</div>
-            <div id="br-stat-max-dd" class="stat-value">0.00%</div>
-            <div id="br-stat-max-dd-inr" class="stat-subtext">₹0.00</div>
-          </div>
-          <div class="stat-card">
-            <div class="stat-label">Portfolio Daily Win %</div>
-            <div id="br-stat-daily-wr" class="stat-value">0.0%</div>
-            <div id="br-stat-green-days" class="stat-subtext">0 / 0 Green Days</div>
-          </div>
-          <div class="stat-card">
-            <div class="stat-label">Tracks Evaluated</div>
-            <div id="br-stat-tracks" class="stat-value">0</div>
-            <div id="br-stat-modes" class="stat-subtext">-</div>
-          </div>
-        </div>
-
-        <!-- Multi-Batch Comparison Panel (Auto-shown when >= 2 batches registered) -->
-        <div id="br-comparison-panel" class="table-panel" style="display:none; margin-bottom:14px;">
-          <div class="panel-header">
-            <div class="panel-title"><span>⚖️ Multi-Batch Strategy &amp; Parameter Comparison</span></div>
-          </div>
-          <div class="table-wrapper">
-            <table class="data-table">
-              <thead>
-                <tr>
-                  <th>Batch</th>
-                  <th>Date Range</th>
-                  <th class="text-center">Sessions</th>
-                  <th class="text-right">Portfolio Avg Net</th>
-                  <th class="text-right">Max DD %</th>
-                  <th class="text-right">Daily Win %</th>
-                  <th>Top Net Track</th>
-                  <th class="text-right">Top Track Net</th>
-                  <th>Best Calmar Track</th>
-                </tr>
-              </thead>
-              <tbody id="br-comparison-tbody"></tbody>
-            </table>
-          </div>
-        </div>
-
-        <!-- Spotlight Winner Cards -->
-        <div id="br-spotlights-grid" class="br-spotlights-grid"></div>
-
-        <!-- Market Regime Filter Pills & Regime Performance Breakdown -->
-        <div class="controls-bar" style="margin-bottom:10px; justify-content:space-between; flex-wrap:wrap; gap:8px;">
-          <div class="filter-group" style="flex-wrap:wrap;">
-            <span class="filter-label">Market Regime Filter:</span>
-            <div id="br-regime-pills" class="pill-group" style="flex-wrap:wrap;">
-              <button type="button" class="pill-btn br-regime-pill active" data-regime="ALL">All Regimes</button>
-              <button type="button" class="pill-btn br-regime-pill" data-regime="TREND_UP">Trend Up</button>
-              <button type="button" class="pill-btn br-regime-pill" data-regime="TREND_DOWN">Trend Down</button>
-              <button type="button" class="pill-btn br-regime-pill" data-regime="CHOPPY_RANGE">Choppy/Range</button>
-              <button type="button" class="pill-btn br-regime-pill" data-regime="V_REVERSAL">V-Reversal</button>
-              <button type="button" class="pill-btn br-regime-pill"
-                data-regime="HIGH_VOL_EXPIRY">High-Vol/Expiry</button>
-            </div>
-          </div>
-          <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
-            <span class="chart-subtext">Multi-winner curves alternate metric colors</span>
-            <div class="filter-group" style="gap:6px;">
-              <span class="filter-label">Chart Mode:</span>
-              <div class="pill-group">
-                <button type="button" class="pill-btn br-chart-mode-pill active"
-                  data-chart-mode="cumulative">Cumulative</button>
-                <button type="button" class="pill-btn br-chart-mode-pill" data-chart-mode="daily">Day-by-Day</button>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div id="br-regime-breakdown" class="br-regime-strip"></div>
-
-        <!-- Dual 1:1 Square Multi-Day Charts: Spotlight Winners vs Dynamic Track/Portfolio -->
-        <div class="br-charts-grid">
-          <div class="chart-box br-chart-card">
-            <div class="chart-header" style="flex-wrap:wrap; gap:8px;">
-              <div>
-                <span class="chart-title">🏅 Spotlight Winners Comparison</span>
-                <span id="br-winners-subtitle" class="chart-subtext" style="margin-left:6px;">Deduplicated Top
-                  Performers</span>
-              </div>
-              <div id="br-winners-legend" class="br-winners-legend"></div>
-            </div>
-            <div class="chart-square-wrapper">
-              <canvas id="br-winners-canvas" class="chart-canvas chart-square"></canvas>
-            </div>
-          </div>
-
-          <div class="chart-box br-chart-card">
-            <div class="chart-header" style="flex-wrap:wrap; gap:8px;">
-              <div>
-                <span class="chart-title">📈 Track / Portfolio Equity &amp; Drawdown</span>
-                <span id="br-chart-subtitle" class="chart-subtext" style="margin-left:6px;">Equal-Weighted
-                  Portfolio</span>
-              </div>
-              <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-                <select id="br-chart-track-select" class="custom-select" style="min-width:190px;">
-                  <option value="__portfolio__">Equal-Weighted Portfolio Avg</option>
+        <div id="sr-batch-view" style="display:none;">
+          <!-- Batch Top Controls -->
+          <div class="controls-bar"
+            style="margin-bottom:14px; justify-content:space-between; flex-wrap:wrap; gap:10px;">
+            <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+              <div class="filter-group">
+                <span class="filter-label">Batch:</span>
+                <select id="br-batch-select" class="custom-select" style="min-width:220px;">
+                  <option value="__all__">All Runs (Latest Per Date)</option>
                 </select>
-                <label class="chart-checkbox-label">
-                  <input type="checkbox" id="br-compare-delayed-toggle" checked />
-                  <span>Overlay Delayed</span>
-                </label>
               </div>
-            </div>
-            <div class="chart-square-wrapper">
-              <canvas id="br-equity-canvas" class="chart-canvas chart-square"></canvas>
-            </div>
-          </div>
-        </div>
-
-        <!-- Cross-Session Track Ranking Leaderboard (Unified Rankings + Mode Filter) -->
-        <div class="table-panel">
-          <div class="panel-header" style="flex-direction:column; align-items:stretch; gap:8px;">
-            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-              <div class="panel-title"><span>🏆 Track Rankings &amp; Performance Leaderboard</span></div>
-              <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-                <div class="pill-group">
-                  <button type="button" class="pill-btn br-mode-pill active" data-mode="all">All Modes</button>
-                  <button type="button" class="pill-btn br-mode-pill" data-mode="paper">Paper</button>
-                  <button type="button" class="pill-btn br-mode-pill" data-mode="paper_delayed">Paper Delayed</button>
-                </div>
-                <span class="chart-subtext">Click row to plot in Dynamic Chart</span>
+              <div class="filter-group">
+                <span class="filter-label">Rank Objective:</span>
+                <select id="br-rank-select" class="custom-select">
+                  <option value="net_pnl">Total Net P&amp;L</option>
+                  <option value="avg_rank">Highest Avg Rank</option>
+                  <option value="cum_rank">Highest Cum Rank (2nd-Order)</option>
+                  <option value="consistency">Most Consistent (45° Slope)</option>
+                  <option value="calmar">Calmar (Ret / MaxDD)</option>
+                  <option value="profit_factor">Profit Factor</option>
+                  <option value="expectancy">Expectancy (₹/Trade)</option>
+                  <option value="lowest_maxdd">Lowest Max DD %</option>
+                  <option value="delayed_retention">Delayed Retention %</option>
+                  <option value="sharpe">Daily Sharpe</option>
+                </select>
+              </div>
+              <div class="filter-group">
+                <span class="filter-label">Window:</span>
+                <select id="br-window-select" class="custom-select">
+                  <option value="ALL">Full Session (09:15-15:20)</option>
+                  <option value="OPENING">Opening (09:15-11:30)</option>
+                  <option value="MIDDAY">Midday (11:30-13:30)</option>
+                  <option value="CLOSING">Closing (13:30-15:20)</option>
+                </select>
               </div>
             </div>
             <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-              <span class="filter-label" style="font-size:11px;">Rank By:</span>
-              <div id="br-rankings-metric-pills" class="pill-group" style="flex-wrap:wrap;">
-                <button type="button" class="pill-btn br-rank-pill active" data-metric="net_pnl">Net P&amp;L</button>
-                <button type="button" class="pill-btn br-rank-pill" data-metric="consistency">45° Slope</button>
-                <button type="button" class="pill-btn br-rank-pill" data-metric="max_green_days">Max Green %</button>
-                <button type="button" class="pill-btn br-rank-pill" data-metric="calmar">Calmar</button>
-                <button type="button" class="pill-btn br-rank-pill" data-metric="profit_factor">Profit Factor</button>
-                <button type="button" class="pill-btn br-rank-pill" data-metric="lowest_maxdd">Lowest MaxDD</button>
-                <button type="button" class="pill-btn br-rank-pill" data-metric="expectancy">Exp / Trade</button>
-                <button type="button" class="pill-btn br-rank-pill" data-metric="delayed_retention">Delayed Ret
-                  %</button>
-                <button type="button" class="pill-btn br-rank-pill" data-metric="sharpe">Sharpe</button>
+              <button type="button" id="br-create-batch-btn" class="btn btn-secondary btn-sm"
+                title="Snapshot currently completed runs into a saved named Batch for comparison">
+                <span>+ Snapshot Batch</span>
+              </button>
+              <button type="button" id="br-export-md-btn" class="btn btn-secondary btn-sm">
+                <span>⬇ Markdown</span>
+              </button>
+              <button type="button" id="br-export-csv-btn" class="btn btn-primary btn-sm">
+                <span>⬇ CSV</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Executive Batch Summary Strip -->
+          <div class="stats-grid"
+            style="grid-template-columns: repeat(auto-fit, minmax(155px, 1fr)); margin-bottom:14px;">
+            <div class="stat-card">
+              <div class="stat-label">Sessions Analyzed</div>
+              <div id="br-stat-sessions" class="stat-value">0 / 0</div>
+              <div id="br-stat-daterange" class="stat-subtext">-</div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-label">Portfolio Avg Net P&amp;L</div>
+              <div id="br-stat-net-pnl" class="stat-value">₹0.00</div>
+              <div id="br-stat-gross-pnl" class="stat-subtext">Gross: ₹0.00</div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-label">Portfolio Max DD</div>
+              <div id="br-stat-max-dd" class="stat-value">0.00%</div>
+              <div id="br-stat-max-dd-inr" class="stat-subtext">₹0.00</div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-label">Portfolio Daily Win %</div>
+              <div id="br-stat-daily-wr" class="stat-value">0.0%</div>
+              <div id="br-stat-green-days" class="stat-subtext">0 / 0 Green Days</div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-label">Tracks Evaluated</div>
+              <div id="br-stat-tracks" class="stat-value">0</div>
+              <div id="br-stat-modes" class="stat-subtext">-</div>
+            </div>
+          </div>
+
+          <!-- Multi-Batch Comparison Panel (Auto-shown when >= 2 batches registered) -->
+          <div id="br-comparison-panel" class="table-panel" style="display:none; margin-bottom:14px;">
+            <div class="panel-header">
+              <div class="panel-title"><span>⚖️ Multi-Batch Strategy &amp; Parameter Comparison</span></div>
+            </div>
+            <div class="table-wrapper">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Batch</th>
+                    <th>Date Range</th>
+                    <th class="text-center">Sessions</th>
+                    <th class="text-right">Portfolio Avg Net</th>
+                    <th class="text-right">Max DD %</th>
+                    <th class="text-right">Daily Win %</th>
+                    <th>Top Net Track</th>
+                    <th class="text-right">Top Track Net</th>
+                    <th>Best Calmar Track</th>
+                  </tr>
+                </thead>
+                <tbody id="br-comparison-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Spotlight Winner Cards -->
+          <div id="br-spotlights-grid" class="br-spotlights-grid"></div>
+
+          <!-- Market Regime Filter Pills & Regime Performance Breakdown -->
+          <div class="controls-bar" style="margin-bottom:10px; justify-content:space-between; flex-wrap:wrap; gap:8px;">
+            <div class="filter-group" style="flex-wrap:wrap;">
+              <span class="filter-label">Market Regime Filter:</span>
+              <div id="br-regime-pills" class="pill-group" style="flex-wrap:wrap;">
+                <button type="button" class="pill-btn br-regime-pill active" data-regime="ALL">All Regimes</button>
+                <button type="button" class="pill-btn br-regime-pill" data-regime="TREND_UP">Trend Up</button>
+                <button type="button" class="pill-btn br-regime-pill" data-regime="TREND_DOWN">Trend Down</button>
+                <button type="button" class="pill-btn br-regime-pill" data-regime="CHOPPY_RANGE">Choppy/Range</button>
+                <button type="button" class="pill-btn br-regime-pill" data-regime="V_REVERSAL">V-Reversal</button>
+                <button type="button" class="pill-btn br-regime-pill"
+                  data-regime="HIGH_VOL_EXPIRY">High-Vol/Expiry</button>
               </div>
             </div>
+            <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
+              <span class="chart-subtext">Multi-winner curves alternate metric colors</span>
+              <div class="filter-group" style="gap:6px;">
+                <span class="filter-label">Chart Mode:</span>
+                <div class="pill-group">
+                  <button type="button" class="pill-btn br-chart-mode-pill active"
+                    data-chart-mode="cumulative">Cumulative</button>
+                  <button type="button" class="pill-btn br-chart-mode-pill" data-chart-mode="daily">Day-by-Day</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div id="br-regime-breakdown" class="br-regime-strip"></div>
+
+          <!-- Dual 1:1 Square Multi-Day Charts: Spotlight Winners vs Dynamic Track/Portfolio -->
+          <div class="br-charts-grid">
+            <div class="chart-box br-chart-card">
+              <div class="chart-header" style="flex-wrap:wrap; gap:8px;">
+                <div>
+                  <span class="chart-title">🏅 Spotlight Winners Comparison</span>
+                  <span id="br-winners-subtitle" class="chart-subtext" style="margin-left:6px;">Deduplicated Top
+                    Performers</span>
+                </div>
+                <div id="br-winners-legend" class="br-winners-legend"></div>
+              </div>
+              <div class="chart-square-wrapper">
+                <canvas id="br-winners-canvas" class="chart-canvas chart-square"></canvas>
+              </div>
+            </div>
+
+            <div class="chart-box br-chart-card">
+              <div class="chart-header" style="flex-wrap:wrap; gap:8px;">
+                <div>
+                  <span class="chart-title">📈 Track / Portfolio Equity &amp; Drawdown</span>
+                  <span id="br-chart-subtitle" class="chart-subtext" style="margin-left:6px;">Equal-Weighted
+                    Portfolio</span>
+                </div>
+                <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                  <select id="br-chart-track-select" class="custom-select" style="min-width:190px;">
+                    <option value="__portfolio__">Equal-Weighted Portfolio Avg</option>
+                  </select>
+                  <label class="chart-checkbox-label">
+                    <input type="checkbox" id="br-compare-delayed-toggle" checked />
+                    <span>Overlay Delayed</span>
+                  </label>
+                </div>
+              </div>
+              <div class="chart-square-wrapper">
+                <canvas id="br-equity-canvas" class="chart-canvas chart-square"></canvas>
+              </div>
+            </div>
+          </div>
+
+          <!-- Cross-Session Track Ranking Leaderboard (Unified Rankings + Mode Filter) -->
+          <div class="table-panel">
+            <div class="panel-header" style="flex-direction:column; align-items:stretch; gap:8px;">
+              <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                <div class="panel-title"><span>🏆 Track Rankings &amp; Performance Leaderboard</span></div>
+                <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+                  <div class="pill-group">
+                    <button type="button" class="pill-btn br-mode-pill active" data-mode="all">All Modes</button>
+                    <button type="button" class="pill-btn br-mode-pill" data-mode="paper">Paper</button>
+                    <button type="button" class="pill-btn br-mode-pill" data-mode="paper_delayed">Paper Delayed</button>
+                  </div>
+                  <span class="chart-subtext">Click row to plot in Dynamic Chart</span>
+                </div>
+              </div>
+              <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                <span class="filter-label" style="font-size:11px;">Rank By:</span>
+                <div id="br-rankings-metric-pills" class="pill-group" style="flex-wrap:wrap;">
+                  <button type="button" class="pill-btn br-rank-pill active" data-metric="net_pnl">Net P&amp;L</button>
+                  <button type="button" class="pill-btn br-rank-pill" data-metric="avg_rank">Avg Rank</button>
+                  <button type="button" class="pill-btn br-rank-pill" data-metric="cum_rank">Cum Rank</button>
+                  <button type="button" class="pill-btn br-rank-pill" data-metric="consistency">45° Slope</button>
+                  <button type="button" class="pill-btn br-rank-pill" data-metric="calmar">Calmar</button>
+                  <button type="button" class="pill-btn br-rank-pill" data-metric="profit_factor">Profit Factor</button>
+                  <button type="button" class="pill-btn br-rank-pill" data-metric="lowest_maxdd">Lowest MaxDD</button>
+                  <button type="button" class="pill-btn br-rank-pill" data-metric="expectancy">Exp / Trade</button>
+                  <button type="button" class="pill-btn br-rank-pill" data-metric="delayed_retention">Delayed Ret
+                    %</button>
+                  <button type="button" class="pill-btn br-rank-pill" data-metric="sharpe">Sharpe</button>
+                </div>
+              </div>
+            </div>
+            <div class="table-wrapper">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th class="text-center">#</th>
+                    <th>Mode</th>
+                    <th>Track</th>
+                    <th class="text-center">Sess</th>
+                    <th class="text-center sortable-th" data-rank="avg_rank">Avg Rank</th>
+                    <th class="text-center sortable-th" data-rank="cum_rank">Cum Rank</th>
+                    <th class="text-center">Green %</th>
+                    <th class="text-center">Trades</th>
+                    <th class="text-center">Win %</th>
+                    <th class="text-right sortable-th" data-rank="net_pnl">Net P&amp;L</th>
+                    <th class="text-right">Ret %</th>
+                    <th class="text-right">Brok % GP</th>
+                    <th class="text-right sortable-th" data-rank="consistency">Slope</th>
+                    <th class="text-right sortable-th" data-rank="expectancy">Exp / Tr</th>
+                    <th class="text-right sortable-th" data-rank="profit_factor">PF</th>
+                    <th class="text-right sortable-th" data-rank="lowest_maxdd">Max DD %</th>
+                    <th class="text-right sortable-th" data-rank="calmar">Calmar</th>
+                    <th class="text-right sortable-th" data-rank="delayed_retention">Delayed Ret %</th>
+                  </tr>
+                </thead>
+                <tbody id="br-leaderboard-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Session-by-Session P&L Attribution & Intraday Entry Window Breakdown -->
+          <div class="table-panel" style="margin-top:14px;">
+            <div class="panel-header" style="justify-content:space-between; flex-wrap:wrap; gap:8px;">
+              <div class="panel-title"><span>📅 Session-by-Session P&amp;L Attribution &amp; Top Track</span></div>
+              <span class="chart-subtext">Entry-window attribution (Click a window chip to filter; click a date row to
+                inspect Single Run)</span>
+            </div>
+            <div id="br-intraday-windows-bar"
+              style="padding:10px 14px; display:flex; gap:8px; flex-wrap:wrap; border-bottom:1px solid var(--border-subtle);">
+            </div>
+            <div class="table-wrapper" style="max-height:320px; overflow-y:auto;">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Date</th>
+                    <th>Regime</th>
+                    <th class="text-right">F&amp;O Basket %</th>
+                    <th class="text-center">Trades</th>
+                    <th class="text-center">Win %</th>
+                    <th class="text-right">Avg Paper Net</th>
+                    <th class="text-right">Avg Delayed Net</th>
+                    <th>Best Track of Day</th>
+                  </tr>
+                </thead>
+                <tbody id="br-sessions-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div> <!-- end sr-batch-view -->
+
+      </section>
+
+      <!-- =======================================================================
+         TAB 5: ADMIN OPS CONTROL PLANE
+         ======================================================================= -->
+      <section id="view-admin" class="tab-view">
+        <div class="controls-bar" style="justify-content:space-between;">
+          <div id="admin-auth-badges" style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;"></div>
+          <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+            <div id="admin-freeze-badges" style="display:flex; gap:6px; flex-wrap:wrap;"></div>
+            <button type="button" id="admin-refresh-btn" class="pill-btn active">↻ Refresh State</button>
+          </div>
+        </div>
+
+        <!-- Workflow Activity Selector Dropdown -->
+        <div class="controls-bar" style="justify-content:space-between; flex-wrap:wrap; gap:10px;">
+          <div class="filter-group" style="gap:10px;">
+            <span class="filter-label">Operational Activity:</span>
+            <select id="admin-activity-select" class="custom-select" style="min-width:260px;">
+              <option value="premarket">1. Pre-Market Preparation Pipeline</option>
+              <option value="core">2. Core Infrastructure Tier</option>
+              <option value="strategy">3. Strategy &amp; Granular Execution Tracks</option>
+              <option value="risk">4. Risk Controls, Broker Auth &amp; Emergency</option>
+              <option value="postmarket">5. Post-Market Housekeeping</option>
+              <option value="processes">6. Active Processes &amp; Audit Trail</option>
+              <option value="all">Overview (Show All Sections)</option>
+            </select>
+          </div>
+          <div class="pill-group" style="flex-wrap:wrap;">
+            <button type="button" class="pill-btn admin-activity-pill active" data-activity="premarket">1.
+              Pre-Market</button>
+            <button type="button" class="pill-btn admin-activity-pill" data-activity="core">2. Core</button>
+            <button type="button" class="pill-btn admin-activity-pill" data-activity="strategy">3. Strategy</button>
+            <button type="button" class="pill-btn admin-activity-pill" data-activity="risk">4. Risk &amp; Auth</button>
+            <button type="button" class="pill-btn admin-activity-pill" data-activity="postmarket">5.
+              Post-Market</button>
+            <button type="button" class="pill-btn admin-activity-pill" data-activity="processes">6. Processes &amp;
+              Audit</button>
+            <button type="button" class="pill-btn admin-activity-pill" data-activity="all">All</button>
+          </div>
+        </div>
+
+        <!-- 1. PRE-MARKET ACTIVITIES -->
+        <div class="admin-card admin-activity-panel" data-activity="premarket">
+          <div class="admin-card-header">
+            <div class="panel-title"><span>🌅 Pre-Market Preparation Pipeline</span></div>
+            <div class="pill-group">
+              <button type="button" id="admin-pm-select-all" class="pill-btn">All</button>
+              <button type="button" id="admin-pm-select-none" class="pill-btn">None</button>
+            </div>
+          </div>
+          <div id="admin-premarket-steps" class="admin-check-grid"></div>
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label">Exchange</label>
+              <select id="admin-premarket-exchange" class="custom-select" style="width:100%;">
+                <option value="NSE">NSE (F&amp;O Equities)</option>
+                <option value="MCX">MCX (Commodities)</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Session Date (YYYYMMDD)</label>
+              <input type="text" id="admin-premarket-date" class="form-input" placeholder="20261128" />
+            </div>
+            <div class="form-group">
+              <label class="form-label">Volume Days</label>
+              <input type="number" id="admin-premarket-days" class="form-input" value="30" min="7" max="30" />
+            </div>
+          </div>
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+            <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+              <input type="checkbox" id="admin-premarket-reset" />
+              <span style="font-size:12px;">Force Fresh Rebuild (--reset)</span>
+            </label>
+            <button type="button" id="admin-run-premarket-btn" class="pill-btn active">▶ Launch Selected
+              Pre-Market</button>
+          </div>
+          <div id="admin-premarket-result" style="display:none; font-size:12px; font-family:var(--font-mono);"></div>
+        </div>
+
+        <!-- 2. CORE INFRASTRUCTURE TIER -->
+        <div class="admin-card admin-activity-panel" data-activity="core" style="display:none;">
+          <div class="admin-card-header">
+            <div class="panel-title"><span>⚙️ Core Infrastructure Tier</span></div>
+            <span class="chart-subtext">Decoupled RMS runs in Core</span>
+          </div>
+          <div id="admin-core-services" class="admin-check-grid"></div>
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label">Feed Ingestion Mode</label>
+              <select id="admin-core-feed-mode" class="custom-select" style="width:100%;">
+                <option value="ws">Live WebSocket (ws)</option>
+                <option value="mock">Synthetic Mock Feed (mock)</option>
+              </select>
+            </div>
+            <div class="form-group" style="display:flex; align-items:flex-end; padding-bottom:6px;">
+              <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+                <input type="checkbox" id="admin-core-debug" />
+                <span style="font-size:12px;">Recorder Raw Debug (--debug)</span>
+              </label>
+            </div>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="button" id="admin-start-core-btn" class="pill-btn active">▶ Launch Selected Core</button>
+            <button type="button" id="admin-stop-selected-core-btn" class="pill-btn">■ Stop Selected</button>
+            <button type="button" id="admin-stop-all-core-btn" class="pill-btn btn-danger">⛔ Stop All Core</button>
+          </div>
+          <div id="admin-core-result" style="display:none; font-size:12px; font-family:var(--font-mono);"></div>
+        </div>
+
+        <!-- 3. STRATEGY & GRANULAR PER-MODE TRACK LAUNCHER -->
+        <div class="admin-card admin-activity-panel" data-activity="strategy" style="display:none;">
+          <div class="admin-card-header">
+            <div class="panel-title"><span>🚀 Strategy &amp; Granular Mode-Track Launcher</span></div>
+            <span class="chart-subtext">Only runnable moneyness &amp; composite tracks are shown</span>
+          </div>
+
+          <div id="admin-mode-track-matrix" style="display:flex; flex-direction:column; gap:10px;"></div>
+
+          <div class="form-row" style="margin-top:4px;">
+            <div class="form-group">
+              <label class="form-label">Capital Override (Optional INR)</label>
+              <input type="number" id="admin-strat-capital" class="form-input" placeholder="e.g. 250000" />
+            </div>
+            <div class="form-group">
+              <label class="form-label">EOD Freeze Time (IST)</label>
+              <input type="text" id="admin-strat-freeze-time" class="form-input" placeholder="15:10" />
+            </div>
+            <div class="form-group">
+              <label class="form-label">EOD Square-Off Time (IST)</label>
+              <input type="text" id="admin-strat-eod-time" class="form-input" placeholder="15:15" />
+            </div>
+          </div>
+
+          <div style="display:flex; gap:16px; flex-wrap:wrap; align-items:center;">
+            <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+              <input type="checkbox" id="admin-strat-continue" />
+              <span>Continue State from Today's Journals (--continue)</span>
+            </label>
+            <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+              <input type="checkbox" id="admin-strat-scoring" checked />
+              <span>Ensure Scoring Engine 3.0 Running</span>
+            </label>
+            <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+              <input type="checkbox" id="admin-strat-fallback-rms" checked />
+              <span>Auto-Start Fallback RMS if Core RMS Offline</span>
+            </label>
+          </div>
+
+          <div id="admin-live-guard"
+            style="display:none; padding:10px 12px; border:1px solid var(--accent-red); border-radius:8px; background:rgba(239,68,68,0.10);">
+            <div style="font-weight:700; color:#fecaca; margin-bottom:6px;">🚨 LIVE EXECUTION CONFIRMATION REQUIRED
+            </div>
+            <div style="display:flex; gap:12px; align-items:center; flex-wrap:wrap;">
+              <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+                <input type="checkbox" id="admin-live-confirm-cb" />
+                <span>Authorize real Groww broker execution (--confirm-live)</span>
+              </label>
+              <input type="text" id="admin-live-confirm-phrase" class="form-input" placeholder="Type CONFIRM LIVE"
+                style="max-width:200px;" />
+            </div>
+          </div>
+
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="button" id="admin-start-strategy-btn" class="pill-btn active">⚡ Launch Selected Modes &amp;
+              Tracks</button>
+            <button type="button" id="admin-stop-strategy-btn" class="pill-btn">■ Stop Selected Mode(s)</button>
+            <button type="button" id="admin-stop-all-strategy-btn" class="pill-btn btn-danger">⛔ Stop All
+              Strategies</button>
+          </div>
+          <div id="admin-strategy-result" style="display:none; font-size:12px; font-family:var(--font-mono);"></div>
+        </div>
+
+        <!-- 4. RISK, AUTH & EMERGENCY CONTROLS -->
+        <div class="admin-card admin-activity-panel" data-activity="risk" style="display:none;">
+          <div class="admin-card-header">
+            <div class="panel-title"><span>🛡️ Risk Controls, Broker Auth &amp; Emergency</span></div>
+          </div>
+
+          <div>
+            <div class="form-label" style="margin-bottom:6px;">Freeze / Unfreeze New Entries</div>
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              <button type="button" class="pill-btn admin-freeze-btn" data-mode="all" data-act="freeze">❄️ Freeze
+                ALL</button>
+              <button type="button" class="pill-btn admin-freeze-btn" data-mode="all" data-act="unfreeze">🔥 Unfreeze
+                ALL</button>
+              <button type="button" class="pill-btn admin-freeze-btn" data-mode="live" data-act="freeze">❄️ Freeze
+                LIVE</button>
+              <button type="button" class="pill-btn admin-freeze-btn" data-mode="live" data-act="unfreeze">🔥 Unfreeze
+                LIVE</button>
+              <button type="button" class="pill-btn admin-freeze-btn" data-mode="paper" data-act="freeze">❄️ Freeze
+                Paper</button>
+              <button type="button" class="pill-btn admin-freeze-btn" data-mode="paper" data-act="unfreeze">🔥 Unfreeze
+                Paper</button>
+            </div>
+          </div>
+
+          <div
+            style="padding:10px; border:1px solid rgba(239,68,68,0.45); border-radius:8px; background:rgba(239,68,68,0.08);">
+            <div style="font-weight:700; color:#fecaca; margin-bottom:6px;">Emergency STOP LIVE</div>
+            <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+              <input type="text" id="admin-stop-live-phrase" class="form-input" placeholder="Type STOP LIVE"
+                style="max-width:160px;" />
+              <label style="display:flex; align-items:center; gap:5px; font-size:12px;">
+                <input type="checkbox" id="admin-stop-live-procs" />
+                <span>Also kill exec_live processes</span>
+              </label>
+              <button type="button" id="admin-stop-live-btn" class="pill-btn btn-danger">🛑 STOP LIVE NOW</button>
+            </div>
+          </div>
+
+          <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+            <button type="button" id="admin-rf-enable-btn" class="pill-btn">Enable REST Fallback</button>
+            <button type="button" id="admin-rf-disable-btn" class="pill-btn">Disable REST Fallback</button>
+            <button type="button" id="admin-reconcile-btn" class="pill-btn">🔄 Reconcile Groww Positions</button>
+            <button type="button" id="admin-stop-all-btn" class="pill-btn btn-danger">⛔ Stop ALL Processes</button>
+          </div>
+
+          <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+            <input type="text" id="admin-groww-totp" class="form-input" placeholder="6-digit Groww TOTP"
+              style="max-width:190px;" />
+            <button type="button" id="admin-groww-token-btn" class="pill-btn active">🔑 Refresh Groww Token</button>
+          </div>
+          <div id="admin-risk-result" style="display:none; font-size:12px; font-family:var(--font-mono);"></div>
+        </div>
+
+        <!-- 5. POST-MARKET HOUSEKEEPING -->
+        <div class="admin-card admin-activity-panel" data-activity="postmarket" style="display:none;">
+          <div class="admin-card-header">
+            <div class="panel-title"><span>📦 Post-Market Housekeeping</span></div>
+          </div>
+          <div id="admin-postmarket-actions" class="admin-check-grid"></div>
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label">Session Date (YYYYMMDD)</label>
+              <input type="text" id="admin-postmarket-date" class="form-input" placeholder="20261128" />
+            </div>
+            <div class="form-group" style="display:flex; flex-direction:column; justify-content:flex-end; gap:4px;">
+              <label style="display:flex; align-items:center; gap:6px; font-size:12px;">
+                <input type="checkbox" id="admin-postmarket-keep-raw" checked />
+                <span>Keep Raw Recordings</span>
+              </label>
+              <label style="display:flex; align-items:center; gap:6px; font-size:12px;">
+                <input type="checkbox" id="admin-postmarket-all" />
+                <span>Archive All Uncompressed Sessions</span>
+              </label>
+            </div>
+          </div>
+          <div>
+            <button type="button" id="admin-run-postmarket-btn" class="pill-btn active">▶ Run Post-Market
+              Selected</button>
+          </div>
+          <div id="admin-postmarket-result" style="display:none; font-size:12px; font-family:var(--font-mono);"></div>
+        </div>
+
+        <!-- 6. RUNNING PROCESSES & AUDIT TRAIL -->
+        <div class="admin-grid admin-activity-panel" data-activity="processes" style="display:none;">
+          <div class="table-panel">
+            <div class="panel-header">
+              <div class="panel-title"><span>🖥️ Active Registered Processes</span></div>
+            </div>
+            <div class="table-wrapper" style="max-height:360px; overflow-y:auto;">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Tier</th>
+                    <th>Role</th>
+                    <th>PID</th>
+                    <th>State</th>
+                    <th class="text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody id="admin-procs-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+          <div class="table-panel">
+            <div class="panel-header">
+              <div class="panel-title"><span>📜 Admin Audit Trail</span></div>
+            </div>
+            <div class="table-wrapper" style="max-height:360px; overflow-y:auto;">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Time (IST)</th>
+                    <th>Action</th>
+                    <th>Status</th>
+                    <th>Details</th>
+                  </tr>
+                </thead>
+                <tbody id="admin-audit-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- =======================================================================
+         TAB 6: SYSTEM HEALTH & DAY'S LOG INSPECTOR
+         ======================================================================= -->
+      <section id="view-health" class="tab-view">
+        <div id="health-overall-banner" class="health-banner green" style="margin-bottom:16px;">
+          <div>
+            <div id="health-overall-title" style="font-size:16px; font-weight:800;">SYSTEM STATUS: CHECKING...</div>
+            <div id="health-overall-reasons" style="font-size:12px; color:var(--text-muted); margin-top:4px;"></div>
+          </div>
+          <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+            <div id="health-tier-tabs" class="pill-group">
+              <button type="button" class="pill-btn health-tier-pill active" data-tier="ALL">All Systems</button>
+              <button type="button" class="pill-btn health-tier-pill" data-tier="CORE">Core Engine</button>
+              <button type="button" class="pill-btn health-tier-pill" data-tier="STRATEGY">Strategy &amp;
+                Execution</button>
+            </div>
+            <label style="display:flex; align-items:center; gap:6px; font-size:12px; cursor:pointer;">
+              <input type="checkbox" id="health-auto-refresh" checked />
+              <span>Auto-Refresh (6s)</span>
+            </label>
+            <button type="button" id="health-ack-btn" class="pill-btn"
+              style="border-color:rgba(16,185,129,0.45); color:var(--accent-green);"
+              title="Acknowledge dealt-with alerts and reset status banner to GREEN">Clear Notifications ✓</button>
+            <button type="button" id="health-refresh-btn" class="pill-btn active">↻ Refresh Health</button>
+          </div>
+        </div>
+
+        <div class="stats-grid">
+          <div class="stat-card">
+            <div class="stat-label">Running Processes</div>
+            <div id="health-stat-procs" class="stat-value">0 / 0</div>
+            <div class="stat-subtext">Registered PIDs Alive</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">Dead Processes</div>
+            <div id="health-stat-dead" class="stat-value">0</div>
+            <div class="stat-subtext">Unexpected Exits Trigger RED</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">Today's Log Errors</div>
+            <div id="health-stat-errors" class="stat-value">0</div>
+            <div class="stat-subtext">Immediate RED Status on Any ERROR</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">Today's Warnings</div>
+            <div id="health-stat-warns" class="stat-value">0</div>
+            <div class="stat-subtext">WARN / Freeze Alerts</div>
+          </div>
+        </div>
+
+        <!-- Recent Errors Callout (Only shown when errors > 0) -->
+        <div id="health-recent-errors-panel" class="table-panel"
+          style="display:none; margin-bottom:16px; border-color:var(--accent-red);">
+          <div class="panel-header">
+            <div class="panel-title" style="color:#fecaca;"><span>🚨 Recent Errors Logged Today (Debug Queue)</span>
+            </div>
+          </div>
+          <div class="table-wrapper" style="max-height:220px; overflow-y:auto;">
+            <table class="data-table log-viewer-table">
+              <thead>
+                <tr>
+                  <th>Time</th>
+                  <th>Log File</th>
+                  <th>Logger</th>
+                  <th>Error Message</th>
+                </tr>
+              </thead>
+              <tbody id="health-recent-errors-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- IPC & SHM Status -->
+        <div class="controls-bar" style="margin-bottom:16px;">
+          <span class="filter-label">IPC / SHM Probe:</span>
+          <div id="health-infra-chips" style="display:flex; gap:6px; flex-wrap:wrap;"></div>
+        </div>
+
+        <!-- Running Processes Matrix -->
+        <div class="table-panel" style="margin-bottom:16px;">
+          <div class="panel-header">
+            <div class="panel-title"><span>🩺 Distributed Process Monitor</span></div>
           </div>
           <div class="table-wrapper">
             <table class="data-table">
               <thead>
                 <tr>
-                  <th class="text-center">#</th>
-                  <th>Mode</th>
-                  <th>Track</th>
-                  <th class="text-center">Sess</th>
-                  <th class="text-center sortable-th" data-rank="max_green_days">Green %</th>
-                  <th class="text-center">Trades</th>
-                  <th class="text-center">Win %</th>
-                  <th class="text-right sortable-th" data-rank="net_pnl">Net P&amp;L</th>
-                  <th class="text-right">Ret %</th>
-                  <th class="text-right">Brok % GP</th>
-                  <th class="text-right sortable-th" data-rank="consistency">Slope</th>
-                  <th class="text-right sortable-th" data-rank="expectancy">Exp / Tr</th>
-                  <th class="text-right sortable-th" data-rank="profit_factor">PF</th>
-                  <th class="text-right sortable-th" data-rank="lowest_maxdd">Max DD %</th>
-                  <th class="text-right sortable-th" data-rank="calmar">Calmar</th>
-                  <th class="text-right sortable-th" data-rank="delayed_retention">Delayed Ret %</th>
+                  <th>Tier</th>
+                  <th>Process Role</th>
+                  <th>PID</th>
+                  <th class="text-center">Status</th>
+                  <th class="text-right">CPU %</th>
+                  <th class="text-right">RSS MB</th>
+                  <th class="text-center">Uptime</th>
+                  <th class="text-center">Errors (Today)</th>
+                  <th class="text-center">Warns (Today)</th>
+                  <th class="text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody id="br-leaderboard-tbody"></tbody>
+              <tbody id="health-procs-tbody"></tbody>
             </table>
           </div>
         </div>
 
-        <!-- Session-by-Session P&L Attribution & Intraday Entry Window Breakdown -->
-        <div class="table-panel" style="margin-top:14px;">
-          <div class="panel-header" style="justify-content:space-between; flex-wrap:wrap; gap:8px;">
-            <div class="panel-title"><span>📅 Session-by-Session P&amp;L Attribution &amp; Top Track</span></div>
-            <span class="chart-subtext">Entry-window attribution (Click a window chip to filter; click a date row to
-              inspect Single Run)</span>
+        <!-- Day's Standardized Log Inspector -->
+        <div class="table-panel">
+          <div class="panel-header" style="flex-wrap:wrap; gap:10px;">
+            <div class="panel-title"><span>📜 Day's Structured Log Inspector</span></div>
+            <div id="health-log-counts" style="display:flex; gap:6px; flex-wrap:wrap;"></div>
           </div>
-          <div id="br-intraday-windows-bar"
-            style="padding:10px 14px; display:flex; gap:8px; flex-wrap:wrap; border-bottom:1px solid var(--border-subtle);">
+          <div class="controls-bar"
+            style="border:none; border-bottom:1px solid var(--border-subtle); border-radius:0; margin-bottom:0;">
+            <div class="filter-group">
+              <span class="filter-label">Log File:</span>
+              <select id="health-log-file-select" class="custom-select"></select>
+            </div>
+            <div class="filter-group">
+              <span class="filter-label">Date:</span>
+              <input type="date" id="health-log-date" class="form-input" />
+            </div>
+            <div class="pill-group">
+              <button type="button" class="pill-btn health-lvl-pill active" data-level="ALL">All</button>
+              <button type="button" class="pill-btn health-lvl-pill" data-level="ERROR">ERROR</button>
+              <button type="button" class="pill-btn health-lvl-pill" data-level="WARN">WARN</button>
+              <button type="button" class="pill-btn health-lvl-pill" data-level="INFO">INFO</button>
+            </div>
+            <input type="text" id="health-log-search" class="form-input" placeholder="Search logger or message..."
+              style="flex:1; min-width:180px;" />
+            <select id="health-log-limit" class="custom-select">
+              <option value="150">Latest 150</option>
+              <option value="300" selected>Latest 300</option>
+              <option value="800">Latest 800</option>
+            </select>
           </div>
-          <div class="table-wrapper" style="max-height:320px; overflow-y:auto;">
-            <table class="data-table">
+          <div class="table-wrapper" style="max-height:460px; overflow-y:auto;">
+            <table class="data-table log-viewer-table">
               <thead>
                 <tr>
-                  <th>Date</th>
-                  <th>Regime</th>
-                  <th class="text-right">F&amp;O Basket %</th>
-                  <th class="text-center">Trades</th>
-                  <th class="text-center">Win %</th>
-                  <th class="text-right">Avg Paper Net</th>
-                  <th class="text-right">Avg Delayed Net</th>
-                  <th>Best Track of Day</th>
+                  <th>Time (IST)</th>
+                  <th>Level</th>
+                  <th>File</th>
+                  <th>Logger</th>
+                  <th>Message</th>
                 </tr>
               </thead>
-              <tbody id="br-sessions-tbody"></tbody>
+              <tbody id="health-logs-tbody"></tbody>
             </table>
           </div>
         </div>
-      </div> <!-- end sr-batch-view -->
+      </section>
 
-    </section>
-
-    <!-- =======================================================================
-         TAB 5: ADMIN OPS CONTROL PLANE
-         ======================================================================= -->
-    <section id="view-admin" class="tab-view">
-      <div class="controls-bar" style="justify-content:space-between;">
-        <div id="admin-auth-badges" style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;"></div>
-        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-          <div id="admin-freeze-badges" style="display:flex; gap:6px; flex-wrap:wrap;"></div>
-          <button type="button" id="admin-refresh-btn" class="pill-btn active">↻ Refresh State</button>
-        </div>
-      </div>
-
-      <!-- Workflow Activity Selector Dropdown -->
-      <div class="controls-bar" style="justify-content:space-between; flex-wrap:wrap; gap:10px;">
-        <div class="filter-group" style="gap:10px;">
-          <span class="filter-label">Operational Activity:</span>
-          <select id="admin-activity-select" class="custom-select" style="min-width:260px;">
-            <option value="premarket">1. Pre-Market Preparation Pipeline</option>
-            <option value="core">2. Core Infrastructure Tier</option>
-            <option value="strategy">3. Strategy &amp; Granular Execution Tracks</option>
-            <option value="risk">4. Risk Controls, Broker Auth &amp; Emergency</option>
-            <option value="postmarket">5. Post-Market Housekeeping</option>
-            <option value="processes">6. Active Processes &amp; Audit Trail</option>
-            <option value="all">Overview (Show All Sections)</option>
-          </select>
-        </div>
-        <div class="pill-group" style="flex-wrap:wrap;">
-          <button type="button" class="pill-btn admin-activity-pill active" data-activity="premarket">1. Pre-Market</button>
-          <button type="button" class="pill-btn admin-activity-pill" data-activity="core">2. Core</button>
-          <button type="button" class="pill-btn admin-activity-pill" data-activity="strategy">3. Strategy</button>
-          <button type="button" class="pill-btn admin-activity-pill" data-activity="risk">4. Risk &amp; Auth</button>
-          <button type="button" class="pill-btn admin-activity-pill" data-activity="postmarket">5. Post-Market</button>
-          <button type="button" class="pill-btn admin-activity-pill" data-activity="processes">6. Processes &amp; Audit</button>
-          <button type="button" class="pill-btn admin-activity-pill" data-activity="all">All</button>
-        </div>
-      </div>
-
-      <!-- 1. PRE-MARKET ACTIVITIES -->
-      <div class="admin-card admin-activity-panel" data-activity="premarket">
-        <div class="admin-card-header">
-          <div class="panel-title"><span>🌅 Pre-Market Preparation Pipeline</span></div>
-          <div class="pill-group">
-            <button type="button" id="admin-pm-select-all" class="pill-btn">All</button>
-            <button type="button" id="admin-pm-select-none" class="pill-btn">None</button>
-          </div>
-        </div>
-        <div id="admin-premarket-steps" class="admin-check-grid"></div>
-        <div class="form-row">
-          <div class="form-group">
-            <label class="form-label">Exchange</label>
-            <select id="admin-premarket-exchange" class="custom-select" style="width:100%;">
-              <option value="NSE">NSE (F&amp;O Equities)</option>
-              <option value="MCX">MCX (Commodities)</option>
-            </select>
-          </div>
-          <div class="form-group">
-            <label class="form-label">Session Date (YYYYMMDD)</label>
-            <input type="text" id="admin-premarket-date" class="form-input" placeholder="20261128" />
-          </div>
-          <div class="form-group">
-            <label class="form-label">Volume Days</label>
-            <input type="number" id="admin-premarket-days" class="form-input" value="30" min="7" max="30" />
-          </div>
-        </div>
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
-          <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
-            <input type="checkbox" id="admin-premarket-reset" />
-            <span style="font-size:12px;">Force Fresh Rebuild (--reset)</span>
-          </label>
-          <button type="button" id="admin-run-premarket-btn" class="pill-btn active">▶ Launch Selected Pre-Market</button>
-        </div>
-        <div id="admin-premarket-result" style="display:none; font-size:12px; font-family:var(--font-mono);"></div>
-      </div>
-
-      <!-- 2. CORE INFRASTRUCTURE TIER -->
-      <div class="admin-card admin-activity-panel" data-activity="core" style="display:none;">
-        <div class="admin-card-header">
-          <div class="panel-title"><span>⚙️ Core Infrastructure Tier</span></div>
-          <span class="chart-subtext">Decoupled RMS runs in Core</span>
-        </div>
-        <div id="admin-core-services" class="admin-check-grid"></div>
-        <div class="form-row">
-          <div class="form-group">
-            <label class="form-label">Feed Ingestion Mode</label>
-            <select id="admin-core-feed-mode" class="custom-select" style="width:100%;">
-              <option value="ws">Live WebSocket (ws)</option>
-              <option value="mock">Synthetic Mock Feed (mock)</option>
-            </select>
-          </div>
-          <div class="form-group" style="display:flex; align-items:flex-end; padding-bottom:6px;">
-            <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
-              <input type="checkbox" id="admin-core-debug" />
-              <span style="font-size:12px;">Recorder Raw Debug (--debug)</span>
-            </label>
-          </div>
-        </div>
-        <div style="display:flex; gap:8px; flex-wrap:wrap;">
-          <button type="button" id="admin-start-core-btn" class="pill-btn active">▶ Launch Selected Core</button>
-          <button type="button" id="admin-stop-selected-core-btn" class="pill-btn">■ Stop Selected</button>
-          <button type="button" id="admin-stop-all-core-btn" class="pill-btn btn-danger">⛔ Stop All Core</button>
-        </div>
-        <div id="admin-core-result" style="display:none; font-size:12px; font-family:var(--font-mono);"></div>
-      </div>
-
-      <!-- 3. STRATEGY & GRANULAR PER-MODE TRACK LAUNCHER -->
-      <div class="admin-card admin-activity-panel" data-activity="strategy" style="display:none;">
-        <div class="admin-card-header">
-          <div class="panel-title"><span>🚀 Strategy &amp; Granular Mode-Track Launcher</span></div>
-          <span class="chart-subtext">Only runnable moneyness &amp; composite tracks are shown</span>
-        </div>
-
-        <div id="admin-mode-track-matrix" style="display:flex; flex-direction:column; gap:10px;"></div>
-
-        <div class="form-row" style="margin-top:4px;">
-          <div class="form-group">
-            <label class="form-label">Capital Override (Optional INR)</label>
-            <input type="number" id="admin-strat-capital" class="form-input" placeholder="e.g. 250000" />
-          </div>
-          <div class="form-group">
-            <label class="form-label">EOD Freeze Time (IST)</label>
-            <input type="text" id="admin-strat-freeze-time" class="form-input" placeholder="15:10" />
-          </div>
-          <div class="form-group">
-            <label class="form-label">EOD Square-Off Time (IST)</label>
-            <input type="text" id="admin-strat-eod-time" class="form-input" placeholder="15:15" />
-          </div>
-        </div>
-
-        <div style="display:flex; gap:16px; flex-wrap:wrap; align-items:center;">
-          <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
-            <input type="checkbox" id="admin-strat-continue" />
-            <span>Continue State from Today's Journals (--continue)</span>
-          </label>
-          <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
-            <input type="checkbox" id="admin-strat-scoring" checked />
-            <span>Ensure Scoring Engine 3.0 Running</span>
-          </label>
-          <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
-            <input type="checkbox" id="admin-strat-fallback-rms" checked />
-            <span>Auto-Start Fallback RMS if Core RMS Offline</span>
-          </label>
-        </div>
-
-        <div id="admin-live-guard" style="display:none; padding:10px 12px; border:1px solid var(--accent-red); border-radius:8px; background:rgba(239,68,68,0.10);">
-          <div style="font-weight:700; color:#fecaca; margin-bottom:6px;">🚨 LIVE EXECUTION CONFIRMATION REQUIRED</div>
-          <div style="display:flex; gap:12px; align-items:center; flex-wrap:wrap;">
-            <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
-              <input type="checkbox" id="admin-live-confirm-cb" />
-              <span>Authorize real Groww broker execution (--confirm-live)</span>
-            </label>
-            <input type="text" id="admin-live-confirm-phrase" class="form-input" placeholder="Type CONFIRM LIVE" style="max-width:200px;" />
-          </div>
-        </div>
-
-        <div style="display:flex; gap:8px; flex-wrap:wrap;">
-          <button type="button" id="admin-start-strategy-btn" class="pill-btn active">⚡ Launch Selected Modes &amp; Tracks</button>
-          <button type="button" id="admin-stop-strategy-btn" class="pill-btn">■ Stop Selected Mode(s)</button>
-          <button type="button" id="admin-stop-all-strategy-btn" class="pill-btn btn-danger">⛔ Stop All Strategies</button>
-        </div>
-        <div id="admin-strategy-result" style="display:none; font-size:12px; font-family:var(--font-mono);"></div>
-      </div>
-
-      <!-- 4. RISK, AUTH & EMERGENCY CONTROLS -->
-      <div class="admin-card admin-activity-panel" data-activity="risk" style="display:none;">
-        <div class="admin-card-header">
-          <div class="panel-title"><span>🛡️ Risk Controls, Broker Auth &amp; Emergency</span></div>
-        </div>
-
-        <div>
-          <div class="form-label" style="margin-bottom:6px;">Freeze / Unfreeze New Entries</div>
-          <div style="display:flex; gap:6px; flex-wrap:wrap;">
-            <button type="button" class="pill-btn admin-freeze-btn" data-mode="all" data-act="freeze">❄️ Freeze ALL</button>
-            <button type="button" class="pill-btn admin-freeze-btn" data-mode="all" data-act="unfreeze">🔥 Unfreeze ALL</button>
-            <button type="button" class="pill-btn admin-freeze-btn" data-mode="live" data-act="freeze">❄️ Freeze LIVE</button>
-            <button type="button" class="pill-btn admin-freeze-btn" data-mode="live" data-act="unfreeze">🔥 Unfreeze LIVE</button>
-            <button type="button" class="pill-btn admin-freeze-btn" data-mode="paper" data-act="freeze">❄️ Freeze Paper</button>
-            <button type="button" class="pill-btn admin-freeze-btn" data-mode="paper" data-act="unfreeze">🔥 Unfreeze Paper</button>
-          </div>
-        </div>
-
-        <div style="padding:10px; border:1px solid rgba(239,68,68,0.45); border-radius:8px; background:rgba(239,68,68,0.08);">
-          <div style="font-weight:700; color:#fecaca; margin-bottom:6px;">Emergency STOP LIVE</div>
-          <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-            <input type="text" id="admin-stop-live-phrase" class="form-input" placeholder="Type STOP LIVE" style="max-width:160px;" />
-            <label style="display:flex; align-items:center; gap:5px; font-size:12px;">
-              <input type="checkbox" id="admin-stop-live-procs" />
-              <span>Also kill exec_live processes</span>
-            </label>
-            <button type="button" id="admin-stop-live-btn" class="pill-btn btn-danger">🛑 STOP LIVE NOW</button>
-          </div>
-        </div>
-
-        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
-          <button type="button" id="admin-rf-enable-btn" class="pill-btn">Enable REST Fallback</button>
-          <button type="button" id="admin-rf-disable-btn" class="pill-btn">Disable REST Fallback</button>
-          <button type="button" id="admin-reconcile-btn" class="pill-btn">🔄 Reconcile Groww Positions</button>
-          <button type="button" id="admin-stop-all-btn" class="pill-btn btn-danger">⛔ Stop ALL Processes</button>
-        </div>
-
-        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-          <input type="text" id="admin-groww-totp" class="form-input" placeholder="6-digit Groww TOTP" style="max-width:190px;" />
-          <button type="button" id="admin-groww-token-btn" class="pill-btn active">🔑 Refresh Groww Token</button>
-        </div>
-        <div id="admin-risk-result" style="display:none; font-size:12px; font-family:var(--font-mono);"></div>
-      </div>
-
-      <!-- 5. POST-MARKET HOUSEKEEPING -->
-      <div class="admin-card admin-activity-panel" data-activity="postmarket" style="display:none;">
-        <div class="admin-card-header">
-          <div class="panel-title"><span>📦 Post-Market Housekeeping</span></div>
-        </div>
-        <div id="admin-postmarket-actions" class="admin-check-grid"></div>
-        <div class="form-row">
-          <div class="form-group">
-            <label class="form-label">Session Date (YYYYMMDD)</label>
-            <input type="text" id="admin-postmarket-date" class="form-input" placeholder="20261128" />
-          </div>
-          <div class="form-group" style="display:flex; flex-direction:column; justify-content:flex-end; gap:4px;">
-            <label style="display:flex; align-items:center; gap:6px; font-size:12px;">
-              <input type="checkbox" id="admin-postmarket-keep-raw" checked />
-              <span>Keep Raw Recordings</span>
-            </label>
-            <label style="display:flex; align-items:center; gap:6px; font-size:12px;">
-              <input type="checkbox" id="admin-postmarket-all" />
-              <span>Archive All Uncompressed Sessions</span>
-            </label>
-          </div>
-        </div>
-        <div>
-          <button type="button" id="admin-run-postmarket-btn" class="pill-btn active">▶ Run Post-Market Selected</button>
-        </div>
-        <div id="admin-postmarket-result" style="display:none; font-size:12px; font-family:var(--font-mono);"></div>
-      </div>
-
-      <!-- 6. RUNNING PROCESSES & AUDIT TRAIL -->
-      <div class="admin-grid admin-activity-panel" data-activity="processes" style="display:none;">
-        <div class="table-panel">
-          <div class="panel-header"><div class="panel-title"><span>🖥️ Active Registered Processes</span></div></div>
-          <div class="table-wrapper" style="max-height:360px; overflow-y:auto;">
-            <table class="data-table">
-              <thead><tr><th>Tier</th><th>Role</th><th>PID</th><th>State</th><th class="text-right">Action</th></tr></thead>
-              <tbody id="admin-procs-tbody"></tbody>
-            </table>
-          </div>
-        </div>
-        <div class="table-panel">
-          <div class="panel-header"><div class="panel-title"><span>📜 Admin Audit Trail</span></div></div>
-          <div class="table-wrapper" style="max-height:360px; overflow-y:auto;">
-            <table class="data-table">
-              <thead><tr><th>Time (IST)</th><th>Action</th><th>Status</th><th>Details</th></tr></thead>
-              <tbody id="admin-audit-tbody"></tbody>
-            </table>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- =======================================================================
-         TAB 6: SYSTEM HEALTH & DAY'S LOG INSPECTOR
-         ======================================================================= -->
-    <section id="view-health" class="tab-view">
-      <div id="health-overall-banner" class="health-banner green" style="margin-bottom:16px;">
-        <div>
-          <div id="health-overall-title" style="font-size:16px; font-weight:800;">SYSTEM STATUS: CHECKING...</div>
-          <div id="health-overall-reasons" style="font-size:12px; color:var(--text-muted); margin-top:4px;"></div>
-        </div>
-        <div style="display:flex; gap:10px; align-items:center;">
-          <label style="display:flex; align-items:center; gap:6px; font-size:12px; cursor:pointer;">
-            <input type="checkbox" id="health-auto-refresh" checked />
-            <span>Auto-Refresh (6s)</span>
-          </label>
-          <button type="button" id="health-refresh-btn" class="pill-btn active">↻ Refresh Health</button>
-        </div>
-      </div>
-
-      <div class="stats-grid">
-        <div class="stat-card">
-          <div class="stat-label">Running Processes</div>
-          <div id="health-stat-procs" class="stat-value">0 / 0</div>
-          <div class="stat-subtext">Registered PIDs Alive</div>
-        </div>
-        <div class="stat-card">
-          <div class="stat-label">Dead Processes</div>
-          <div id="health-stat-dead" class="stat-value">0</div>
-          <div class="stat-subtext">Unexpected Exits Trigger RED</div>
-        </div>
-        <div class="stat-card">
-          <div class="stat-label">Today's Log Errors</div>
-          <div id="health-stat-errors" class="stat-value">0</div>
-          <div class="stat-subtext">Immediate RED Status on Any ERROR</div>
-        </div>
-        <div class="stat-card">
-          <div class="stat-label">Today's Warnings</div>
-          <div id="health-stat-warns" class="stat-value">0</div>
-          <div class="stat-subtext">WARN / Freeze Alerts</div>
-        </div>
-      </div>
-
-      <!-- Recent Errors Callout (Only shown when errors > 0) -->
-      <div id="health-recent-errors-panel" class="table-panel" style="display:none; margin-bottom:16px; border-color:var(--accent-red);">
-        <div class="panel-header"><div class="panel-title" style="color:#fecaca;"><span>🚨 Recent Errors Logged Today (Debug Queue)</span></div></div>
-        <div class="table-wrapper" style="max-height:220px; overflow-y:auto;">
-          <table class="data-table log-viewer-table">
-            <thead><tr><th>Time</th><th>Log File</th><th>Logger</th><th>Error Message</th></tr></thead>
-            <tbody id="health-recent-errors-tbody"></tbody>
-          </table>
-        </div>
-      </div>
-
-      <!-- IPC & SHM Status -->
-      <div class="controls-bar" style="margin-bottom:16px;">
-        <span class="filter-label">IPC / SHM Probe:</span>
-        <div id="health-infra-chips" style="display:flex; gap:6px; flex-wrap:wrap;"></div>
-      </div>
-
-      <!-- Running Processes Matrix -->
-      <div class="table-panel" style="margin-bottom:16px;">
-        <div class="panel-header"><div class="panel-title"><span>🩺 Distributed Process Monitor</span></div></div>
-        <div class="table-wrapper">
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th>Tier</th>
-                <th>Process Role</th>
-                <th>PID</th>
-                <th class="text-center">Status</th>
-                <th class="text-right">CPU %</th>
-                <th class="text-right">RSS MB</th>
-                <th class="text-center">Uptime</th>
-                <th class="text-center">Errors (Today)</th>
-                <th class="text-center">Warns (Today)</th>
-                <th class="text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody id="health-procs-tbody"></tbody>
-          </table>
-        </div>
-      </div>
-
-      <!-- Day's Standardized Log Inspector -->
-      <div class="table-panel">
-        <div class="panel-header" style="flex-wrap:wrap; gap:10px;">
-          <div class="panel-title"><span>📜 Day's Structured Log Inspector</span></div>
-          <div id="health-log-counts" style="display:flex; gap:6px; flex-wrap:wrap;"></div>
-        </div>
-        <div class="controls-bar" style="border:none; border-bottom:1px solid var(--border-subtle); border-radius:0; margin-bottom:0;">
-          <div class="filter-group">
-            <span class="filter-label">Log File:</span>
-            <select id="health-log-file-select" class="custom-select"></select>
-          </div>
-          <div class="filter-group">
-            <span class="filter-label">Date:</span>
-            <input type="date" id="health-log-date" class="form-input" />
-          </div>
-          <div class="pill-group">
-            <button type="button" class="pill-btn health-lvl-pill active" data-level="ALL">All</button>
-            <button type="button" class="pill-btn health-lvl-pill" data-level="ERROR">ERROR</button>
-            <button type="button" class="pill-btn health-lvl-pill" data-level="WARN">WARN</button>
-            <button type="button" class="pill-btn health-lvl-pill" data-level="INFO">INFO</button>
-          </div>
-          <input type="text" id="health-log-search" class="form-input" placeholder="Search logger or message..." style="flex:1; min-width:180px;" />
-          <select id="health-log-limit" class="custom-select">
-            <option value="150">Latest 150</option>
-            <option value="300" selected>Latest 300</option>
-            <option value="800">Latest 800</option>
-          </select>
-        </div>
-        <div class="table-wrapper" style="max-height:460px; overflow-y:auto;">
-          <table class="data-table log-viewer-table">
-            <thead>
-              <tr>
-                <th>Time (IST)</th>
-                <th>Level</th>
-                <th>File</th>
-                <th>Logger</th>
-                <th>Message</th>
-              </tr>
-            </thead>
-            <tbody id="health-logs-tbody"></tbody>
-          </table>
-        </div>
-      </div>
-    </section>
-
-  </main>
+    </main>
   </div> <!-- end .app-shell -->
 
   <!-- =========================================================================
@@ -1625,6 +1710,7 @@
 
       <!-- Alert Metadata Bar -->
       <div id="acm-meta-bar" class="meta-bar"></div>
+      <div id="acm-options-box" style="margin-top:8px;"></div>
 
       <!-- Chart Box -->
       <div class="chart-box" style="margin-top:10px;">

@@ -158,6 +158,22 @@ window.AlertsTab = {
     }
   },
 
+  _formatStrikeChips(a, compact = true) {
+    const strikes = a.qualifying_strikes || [];
+    if (!strikes.length) {
+      return `<span class="text-dim" style="font-size:10px;">${a.source === 'SCORING' ? 'Legacy Equity Alert' : 'No strikes recorded'}</span>`;
+    }
+    const list = compact ? strikes.slice(0, 3) : strikes;
+    const chips = list.map((s) => {
+      const stk = s.strike !== undefined && s.strike !== null ? s.strike : '';
+      const label = `${s.role}:${stk}${s.option_type || ''}`;
+      const title = `Token: ${s.token} | Bid/Ask: ₹${s.bid}/₹${s.ask} | Spread: ${s.spread_pct}% | Δ: ${s.delta} | ATR_min: ${s.dyn_atr_min_pct}%`;
+      return `<span title="${title}" style="display:inline-block; margin:1px 3px 1px 0; padding:1px 5px; border-radius:4px; background:rgba(34,211,238,0.12); border:1px solid rgba(34,211,238,0.28); font-family:var(--font-mono); font-size:10px; color:var(--accent-cyan);">${label} @₹${Number(s.ask || 0).toFixed(1)}</span>`;
+    }).join("");
+    const extra = compact && strikes.length > 3 ? `<span class="text-dim" style="font-size:10px;">+${strikes.length - 3}</span>` : '';
+    return chips + extra;
+  },
+
   renderLatestCards(latest5) {
     const container = document.getElementById("alerts-latest-cards");
     if (!container) return;
@@ -165,7 +181,7 @@ window.AlertsTab = {
     if (!latest5 || latest5.length === 0) {
       container.innerHTML = `
         <div class="text-dim" style="font-size:12px; grid-column:1/-1; padding:24px; text-align:center; background:var(--bg-card); border-radius:var(--radius-md); border:1px solid var(--border-subtle);">
-          No setup alerts recorded yet for this session date.
+          No RMS-qualified opportunities recorded yet for this session date.
         </div>
       `;
       return;
@@ -179,6 +195,7 @@ window.AlertsTab = {
           ? `<span class="badge badge-win">BULL 📈</span>`
           : `<span class="badge badge-loss">BEAR 📉</span>`;
         const archName = (a.archetype || "MOMENTUM_BREAKOUT").replace(/_/g, " ");
+        const strikeHtml = this._formatStrikeChips(a, true);
 
         return `
           <div class="alert-card ${dirClass}" data-alert-index="${idx}">
@@ -196,8 +213,9 @@ window.AlertsTab = {
               <span>CLV: <b style="color:var(--text-main);">${Number(a.clv || 0).toFixed(2)}</b></span>
               <span>ATR: <b style="color:var(--text-main);">₹${Number(a.atr || 0).toFixed(2)}</b></span>
             </div>
+            <div style="margin-top:6px; line-height:1.4;">${strikeHtml}</div>
             <div class="alert-card-footer">
-              <span>Alert #${(a.alert_id || "").slice(-6)}</span>
+              <span>${a.source === 'RMS' ? 'RMS Opp' : 'Alert'} #${(a.alert_id || "").slice(-6)}</span>
               <span style="color:var(--accent-cyan);">Inspect Chart 📊</span>
             </div>
           </div>
@@ -242,7 +260,7 @@ window.AlertsTab = {
     if (alerts.length === 0) {
       tbody.innerHTML = `
         <tr>
-          <td colspan="9" class="text-center text-dim" style="padding:24px;">No alerts match filter criteria.</td>
+          <td colspan="10" class="text-center text-dim" style="padding:24px;">No alerts match filter criteria.</td>
         </tr>
       `;
       return;
@@ -255,6 +273,7 @@ window.AlertsTab = {
           ? `<span class="badge badge-win">BULL 📈</span>`
           : `<span class="badge badge-loss">BEAR 📉</span>`;
         const archName = (a.archetype || "").replace(/_/g, " ");
+        const strikeHtml = this._formatStrikeChips(a, true);
 
         return `
           <tr style="cursor:pointer;" data-alert-id="${a.alert_id || idx}">
@@ -266,6 +285,7 @@ window.AlertsTab = {
             <td class="text-right font-mono">${Number(a.rvol || 0).toFixed(2)}x</td>
             <td class="text-right font-mono">${Number(a.clv || 0).toFixed(2)}</td>
             <td class="text-right font-mono">₹${Number(a.atr || 0).toFixed(2)}</td>
+            <td>${strikeHtml}</td>
             <td class="text-center">
               <button class="btn btn-secondary btn-sm acm-inspect-btn" style="padding:3px 8px; font-size:11px;">Chart 📊</button>
             </td>
@@ -313,14 +333,52 @@ window.AlertsTab = {
     }
 
     if (metaBar) {
+      const flowTxt = alert.buy_share !== undefined ? `${(Number(alert.buy_share) * 100).toFixed(1)}%` : "-";
+      const erTxt = alert.effort_res !== undefined ? Number(alert.effort_res).toFixed(2) : "-";
       metaBar.innerHTML = `
         <div class="meta-item"><span class="meta-label">Trigger Price:</span> <span class="meta-val" style="color:var(--accent-green); font-size:13px; font-weight:700;">₹${Number(alert.trigger_price || 0).toFixed(2)}</span></div>
         <div class="meta-item"><span class="meta-label">Trigger Time:</span> <span class="meta-val">${alert.time_str || '-'}</span></div>
         <div class="meta-item"><span class="meta-label">Strict rVOL:</span> <span class="meta-val" style="color:var(--accent-cyan);">${Number(alert.rvol || 0).toFixed(2)}x</span></div>
         <div class="meta-item"><span class="meta-label">CLV Index:</span> <span class="meta-val">${Number(alert.clv || 0).toFixed(2)}</span></div>
         <div class="meta-item"><span class="meta-label">14-ATR:</span> <span class="meta-val">₹${Number(alert.atr || 0).toFixed(2)}</span></div>
+        <div class="meta-item"><span class="meta-label">Buy Flow / ER:</span> <span class="meta-val">${flowTxt} / ${erTxt}</span></div>
         <div class="meta-item"><span class="meta-label">Timeframe:</span> <span class="meta-val" style="color:var(--accent-amber);">5-Minute Bars</span></div>
       `;
+    }
+
+    const optBox = document.getElementById("acm-options-box");
+    if (optBox) {
+      const strikes = alert.qualifying_strikes || [];
+      if (strikes.length > 0) {
+        const rowsHtml = strikes.map((s) => `
+          <tr>
+            <td><b>${s.role}</b></td>
+            <td class="font-mono">${s.strike ?? ''}${s.option_type || ''} <span class="text-dim" style="font-size:10px;">(${s.token})</span></td>
+            <td class="text-right font-mono">₹${Number(s.bid || 0).toFixed(2)} / ₹${Number(s.ask || 0).toFixed(2)}</td>
+            <td class="text-right font-mono">${Number(s.spread_pct || 0).toFixed(2)}%</td>
+            <td class="text-right font-mono">${Number(s.delta || 0).toFixed(3)}</td>
+            <td class="text-right font-mono">${Number(s.gamma || 0).toFixed(5)}</td>
+            <td class="text-right font-mono" style="color:var(--accent-cyan);">${Number(s.dyn_atr_min_pct || 0).toFixed(3)}%</td>
+            <td class="text-right font-mono" style="color:var(--accent-green);">${Number(s.atr_pct || 0).toFixed(3)}%</td>
+          </tr>
+        `).join("");
+        optBox.innerHTML = `
+          <div style="font-size:11px; font-weight:600; color:var(--text-dim); margin-bottom:4px;">RMS-Qualified Option Contracts (Dynamic ATR_min Gate)</div>
+          <div class="table-scroll" style="max-height:150px;">
+            <table class="data-table" style="font-size:11px;">
+              <thead>
+                <tr>
+                  <th>Role</th><th>Contract</th><th class="text-right">Bid / Ask</th><th class="text-right">Spread%</th>
+                  <th class="text-right">Delta</th><th class="text-right">Gamma</th><th class="text-right">ATR_min</th><th class="text-right">Stock ATR%</th>
+                </tr>
+              </thead>
+              <tbody>${rowsHtml}</tbody>
+            </table>
+          </div>
+        `;
+      } else {
+        optBox.innerHTML = "";
+      }
     }
 
     modal.classList.add("active");

@@ -818,3 +818,9 @@ def create_tracks(
                 )
 
     return tracks
+
+
+# Public aliases for external web/cache callers (F8-03)
+get_momentum_config = _get_momentum_config
+get_enabled_tracks_spec = _get_enabled_tracks_spec
+parse_composition = _parse_composition

@@ -56,7 +56,7 @@ This manifest translates the verified Manifest 2 / Engine 4.0 research results i
 ### Step 1.4 — `RMSService` Deferred Dynamic Greeks `ATR_min` Gate & `INFO` Illiquid Logs
 - **Target Files**: [`core/rms/rms_service.py`](file:///Users/yorha/Documents/Trading%20Stuff/core/rms/rms_service.py)
 - **Exact Design**:
-  1. Implement canonical `solve_dynamic_atr_min(spot, ask, spread_pct, delta, gamma, theta_daily, h_margin=0.012, m_mult=1.25, hold_sec=600.0)` matching [`stage2a_live_greeks_audit.py`](file:///Users/yorha/Documents/Trading%20Stuff/scripts/research_atr_greeks/stage2a_live_greeks_audit.py#L36-L66) (`[0.0010, 0.0045]` clamp).
+  1. Implement canonical `solve_dynamic_atr_min(spot, ask, spread_pct, delta, gamma, theta_daily, h_margin=0.020, m_mult=1.00, hold_sec=600.0)` matching [`stage2a_live_greeks_audit.py`](file:///Users/yorha/Documents/Trading%20Stuff/scripts/research_atr_greeks/stage2a_live_greeks_audit.py#L36-L66) (`[0.0010, 0.0045]` clamp).
   2. Inside `resolve_strikes()`:
      - Request `GET_QUOTES` (with Greeks) from `QuotesBroker`.
      - Enforce `passes_spread_gate(bid, ask, max_spread_pct)`.

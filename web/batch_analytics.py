@@ -22,8 +22,9 @@ PROFIT_FACTOR_CAP = 99.99
 
 RANK_METRIC_KEYS = {
     "net_pnl": ("net_pnl", True),
+    "avg_rank": ("avg_rank", False),
+    "cum_rank": ("cum_rank", False),
     "consistency": ("linearity_score", True),
-    "max_green_days": ("daily_win_rate_pct", True),
     "calmar": ("calmar_ratio", True),
     "profit_factor": ("profit_factor", True),
     "daily_win_rate": ("daily_win_rate_pct", True),
@@ -33,6 +34,93 @@ RANK_METRIC_KEYS = {
     "delayed_retention": ("delayed_retention_pct", True),
     "sharpe": ("daily_sharpe", True),
 }
+
+
+def _assign_competition_avg_ranks(items: List[Tuple[str, float, float]], ascending: bool = False) -> Dict[str, float]:
+    """
+    Rank (track_name, primary_val, tie_breaker_pnl) returning average rank on primary ties
+    (or exact tie when both primary and tie_breaker match).
+    When ascending=False, higher primary_val receives rank 1.
+    When ascending=True, lower primary_val (e.g. running avg rank) receives rank 1,
+    breaking equal primary values by higher tie_breaker_pnl.
+    """
+    if not items:
+        return {}
+    if ascending:
+        ordered = sorted(items, key=lambda x: (x[1], -x[2], x[0]))
+    else:
+        ordered = sorted(items, key=lambda x: (-x[1], -x[2], x[0]))
+
+    ranks: Dict[str, float] = {}
+    i = 0
+    n = len(ordered)
+    while i < n:
+        j = i + 1
+        while j < n and abs(ordered[j][1] - ordered[i][1]) <= 1e-9 and abs(ordered[j][2] - ordered[i][2]) <= 1e-9:
+            j += 1
+        avg_r = (i + 1 + j) / 2.0
+        for k in range(i, j):
+            ranks[ordered[k][0]] = avg_r
+        i = j
+    return ranks
+
+
+def _compute_cross_day_ranks(
+    chronological_runs: List[Dict[str, Any]],
+    modes: List[str],
+    tracks_by_mode: Dict[str, set],
+) -> Dict[Tuple[str, str], Tuple[float, float]]:
+    """
+    For each (track, mode), compute:
+      - avg_rank: 1st-order mean of daily cross-track P&L ranks r_{i,d}
+      - cum_rank: 2nd-order mean across prefix days t=1..D of the cross-track rank
+                  of running average daily rank (1/t * sum_{d<=t} r_{i,d}).
+    Lower rank (closer to 1.0) is better.
+    """
+    out: Dict[Tuple[str, str], Tuple[float, float]] = {}
+    for m in modes:
+        tr_list = sorted(tracks_by_mode.get(m, set()))
+        if not tr_list or not chronological_runs:
+            continue
+        daily_sum_rank: Dict[str, float] = defaultdict(float)
+        daily_cnt: Dict[str, int] = defaultdict(int)
+        cum_pnl: Dict[str, float] = defaultdict(float)
+        prefix_cum_rank_sum: Dict[str, float] = defaultdict(float)
+        prefix_cnt: Dict[str, int] = defaultdict(int)
+
+        for r in chronological_runs:
+            m_mat = ((r.get("results") or {}).get("matrix") or {}).get(m) or {}
+            if not m_mat:
+                continue
+            day_items = [
+                (tr, float((m_mat.get(tr) or {}).get("net_pnl") or 0.0), float((m_mat.get(tr) or {}).get("net_pnl") or 0.0))
+                for tr in tr_list
+                if tr in m_mat
+            ]
+            if not day_items:
+                continue
+            day_ranks = _assign_competition_avg_ranks(day_items, ascending=False)
+            for tr, pnl_val, _ in day_items:
+                daily_sum_rank[tr] += day_ranks[tr]
+                daily_cnt[tr] += 1
+                cum_pnl[tr] += pnl_val
+
+            prefix_items = [
+                (tr, daily_sum_rank[tr] / daily_cnt[tr], cum_pnl[tr])
+                for tr in day_ranks.keys()
+            ]
+            pref_ranks = _assign_competition_avg_ranks(prefix_items, ascending=True)
+            for tr, c_rank in pref_ranks.items():
+                prefix_cum_rank_sum[tr] += c_rank
+                prefix_cnt[tr] += 1
+
+        for tr in tr_list:
+            cnt = daily_cnt.get(tr, 0)
+            p_cnt = prefix_cnt.get(tr, 0)
+            avg_r = (daily_sum_rank[tr] / cnt) if cnt > 0 else float(len(tr_list))
+            cum_r = (prefix_cum_rank_sum[tr] / p_cnt) if p_cnt > 0 else avg_r
+            out[(tr, m)] = (round(avg_r, 2), round(cum_r, 2))
+    return out
 
 
 def parse_track_taxonomy(track_name: str) -> Dict[str, str]:
@@ -549,6 +637,8 @@ def _pick_spotlights(rows: List[Dict[str, Any]]) -> Dict[str, Optional[Dict[str,
             "linearity_score": r.get("linearity_score", 0.0),
             "slope_deviation_pct": r.get("slope_deviation_pct", 0.0),
             "pnl_cv": r.get("pnl_cv"),
+            "avg_rank": r.get("avg_rank"),
+            "cum_rank": r.get("cum_rank"),
         }
 
     best_net = max(paper_rows, key=lambda r: r["net_pnl"])
@@ -563,13 +653,19 @@ def _pick_spotlights(rows: List[Dict[str, Any]]) -> Dict[str, Optional[Dict[str,
             r["net_pnl"],
         ),
     )
-    max_green_days = max(
+    highest_avg_rank = min(
         paper_rows,
         key=lambda r: (
-            r["daily_win_rate_pct"],
-            r["green_days"],
-            -(r["pnl_cv"] if r.get("pnl_cv") is not None else 99.0),
-            r["net_pnl"],
+            r.get("avg_rank") if r.get("avg_rank") is not None else 9999.0,
+            -r["net_pnl"],
+        ),
+    )
+    highest_cum_rank = min(
+        paper_rows,
+        key=lambda r: (
+            r.get("cum_rank") if r.get("cum_rank") is not None else 9999.0,
+            r.get("avg_rank") if r.get("avg_rank") is not None else 9999.0,
+            -r["net_pnl"],
         ),
     )
     lowest_dd = min(paper_rows, key=lambda r: (r["max_drawdown_pct"], -r["net_pnl"]))
@@ -583,9 +679,10 @@ def _pick_spotlights(rows: List[Dict[str, Any]]) -> Dict[str, Optional[Dict[str,
 
     spotlights: Dict[str, Optional[Dict[str, Any]]] = {
         "highest_net": _pack(best_net, f"{best_net['net_pnl']:+,.0f}"),
+        "highest_avg_rank": _pack(highest_avg_rank, f"#{float(highest_avg_rank.get('avg_rank') or 0.0):.2f} Avg"),
+        "highest_cum_rank": _pack(highest_cum_rank, f"#{float(highest_cum_rank.get('cum_rank') or 0.0):.2f} Cum"),
         "best_calmar": _pack(best_calmar, f"{best_calmar['calmar_ratio']:.2f}x"),
         "most_consistent": _pack(most_consistent, f"{most_consistent.get('linearity_score', 0.0):.1f}/100 Slope"),
-        "max_green_days": _pack(max_green_days, f"{max_green_days['daily_win_rate_pct']:.1f}% ({max_green_days['green_days']}/{max_green_days['sessions']})"),
         "lowest_drawdown": _pack(lowest_dd, f"-{lowest_dd['max_drawdown_pct']:.2f}%"),
         "best_delayed_retention": (
             _pack(best_retention, f"{best_retention['delayed_retention_pct']:.1f}%")
@@ -706,6 +803,13 @@ def compute_batch_report(
             if agg:
                 rows_by_pair[(tr, m)] = agg
                 leaderboard.append(agg)
+
+    # Compute cross-day 1st-order avg_rank and 2nd-order cum_rank per (track, mode)
+    ranks_map = _compute_cross_day_ranks(filtered_runs, ordered_modes, tracks_by_mode)
+    for (tr, m), row in rows_by_pair.items():
+        avg_r, cum_r = ranks_map.get((tr, m), (None, None))
+        row["avg_rank"] = avg_r
+        row["cum_rank"] = cum_r
 
     # Populate Paper vs Paper-Delayed retention and slippage comparison columns
     for (tr, m), row in rows_by_pair.items():
@@ -902,15 +1006,18 @@ def export_batch_markdown(report: Dict[str, Any]) -> str:
         "",
         "## Track Leaderboard",
         "",
-        "| Rank | Mode | Track | Sessions | Green% | Trades | WR% | Net P&L (INR) | Ret% | Profit Factor | Expectancy | Max DD% | Calmar | Delayed Ret% |",
-        "|---:|:---|:---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
+        "| Rank | Mode | Track | Sessions | Avg Rank | Cum Rank | Green% | Trades | WR% | Net P&L (INR) | Ret% | Profit Factor | Expectancy | Max DD% | Calmar | Delayed Ret% |",
+        "|---:|:---|:---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
     ]
 
     for r in report.get("leaderboard") or []:
         del_ret = f"{r['delayed_retention_pct']:.1f}%" if r.get("delayed_retention_pct") is not None else "-"
         pf_str = "INF" if r.get("profit_factor_inf") else f"{r['profit_factor']:.2f}"
+        avg_rk = f"{r['avg_rank']:.2f}" if r.get("avg_rank") is not None else "-"
+        cum_rk = f"{r['cum_rank']:.2f}" if r.get("cum_rank") is not None else "-"
         lines.append(
             f"| {r['rank']} | {r['mode'].upper()} | `{r['track']}` | {r['sessions']} | "
+            f"{avg_rk} | {cum_rk} | "
             f"{r['daily_win_rate_pct']:.1f}% | {r['trades']} | {r['win_rate_pct']:.1f}% | "
             f"{r['net_pnl']:+,.2f} | {r['return_pct']:+.2f}% | {pf_str} | "
             f"{r['expectancy_inr']:+,.1f} | -{r['max_drawdown_pct']:.2f}% | "
@@ -939,7 +1046,7 @@ def export_batch_csv(report: Dict[str, Any]) -> str:
     buf = io.StringIO()
     writer = csv.writer(buf)
     headers = [
-        "rank", "mode", "track", "family", "moneyness", "sessions", "green_days",
+        "rank", "mode", "track", "family", "moneyness", "sessions", "avg_rank", "cum_rank", "green_days",
         "daily_win_rate_pct", "trades", "wins", "breakevens", "losses", "win_rate_pct",
         "gross_pnl", "total_brokerage", "brokerage_drag_pct", "net_pnl", "return_pct",
         "expectancy_inr", "profit_factor", "payoff_ratio", "max_drawdown_inr",

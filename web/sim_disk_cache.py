@@ -36,12 +36,12 @@ import zlib
 from core.common.logging_utils import get_logger
 from core.common.time_utils import IST
 from core.config.config_loader import get_config_manager
-from common.tracks.factory import _get_enabled_tracks_spec, _get_momentum_config, _parse_composition
+from common.tracks.factory import get_enabled_tracks_spec, get_momentum_config, parse_composition
 
 _logger = get_logger("SIM_DISK_CACHE")
 
 CACHE_MAGIC = b"AGSIMC01"
-CACHE_VERSION = 1
+CACHE_VERSION = 2
 HEADER_BYTES = 256
 # Fixed slot frame size (256 KiB): accommodates compressed JSON for thousands of trades
 DEFAULT_SLOT_BYTES = 262144
@@ -215,12 +215,12 @@ def resolve_track_cache_specs(
     # Use strategy_cfg as authoritative when it explicitly defines enabled_tracks (avoids overwriting
     # user track toggles or parameter overrides with the static preset JSON file).
     s_mom = (strategy_cfg or {}).get("strategies", {}).get("momentum", {}) if isinstance(strategy_cfg, dict) else {}
-    has_explicit_spec = bool(s_mom and _get_enabled_tracks_spec(s_mom))
-    mom_cfg = _get_momentum_config(
+    has_explicit_spec = bool(s_mom and get_enabled_tracks_spec(s_mom))
+    mom_cfg = get_momentum_config(
         strategy_cfg,
         track_profile=None if has_explicit_spec else params.get("track_profile"),
     )
-    enabled_spec = _get_enabled_tracks_spec(mom_cfg) or []
+    enabled_spec = get_enabled_tracks_spec(mom_cfg) or []
     tracks_dict = mom_cfg.get("tracks") or {}
 
     track_descriptors: List[Dict[str, Any]] = []
@@ -276,7 +276,7 @@ def resolve_track_cache_specs(
             if t_name in seen_track_names:
                 continue
             seen_track_names.add(t_name)
-            comp_items = _parse_composition(entry.get("composition", []))
+            comp_items = parse_composition(entry.get("composition", []))
             sub_params = {
                 sub_name: deepcopy(tracks_dict.get(sub_name, {}))
                 for sub_name, _ in comp_items
@@ -412,15 +412,33 @@ class SimDiskCache:
         )
 
     @contextlib.contextmanager
-    def _locked(self, target_date: str) -> Iterator[None]:
+    def _locked(self, target_date: str, shared: bool = False) -> Iterator[None]:
         os.makedirs(self.cache_dir, exist_ok=True)
         _, _, lock_path = self._paths(target_date)
         with open(lock_path, "a+") as lf:
-            fcntl.flock(lf.fileno(), fcntl.LOCK_EX)
+            fcntl.flock(lf.fileno(), fcntl.LOCK_SH if shared else fcntl.LOCK_EX)
             try:
                 yield
             finally:
                 fcntl.flock(lf.fileno(), fcntl.LOCK_UN)
+
+    def clear_all(self) -> Dict[str, Any]:
+        """Remove all binary cache shards and index files on disk."""
+        removed = 0
+        freed_bytes = 0
+        if os.path.isdir(self.cache_dir):
+            for fname in os.listdir(self.cache_dir):
+                fpath = os.path.join(self.cache_dir, fname)
+                if not os.path.isfile(fpath):
+                    continue
+                if fname.endswith((".dat", ".idx.json", ".lock")):
+                    try:
+                        freed_bytes += os.path.getsize(fpath)
+                        os.remove(fpath)
+                        removed += 1
+                    except OSError:
+                        pass
+        return {"removed_files": removed, "freed_bytes": freed_bytes}
 
     def _load_index_unlocked(self, target_date: str) -> Dict[str, Any]:
         c_date = canonicalize_date(target_date)
@@ -468,19 +486,19 @@ class SimDiskCache:
                     pass
 
     def has_key(self, target_date: str, cache_key: str) -> bool:
-        with self._locked(target_date):
+        with self._locked(target_date, shared=True):
             idx = self._load_index_unlocked(target_date)
             return cache_key in idx.get("entries", {})
 
     def get_index(self, target_date: str) -> Dict[str, Any]:
         """Return a copy of the metadata index for target_date."""
-        with self._locked(target_date):
+        with self._locked(target_date, shared=True):
             return deepcopy(self._load_index_unlocked(target_date))
 
     def get(self, target_date: str, cache_key: str) -> Optional[Dict[str, Any]]:
         """Retrieve cached (matrix_stats, details) for cache_key, verifying binary header & CRC32."""
         c_date = canonicalize_date(target_date)
-        with self._locked(c_date):
+        with self._locked(c_date, shared=True):
             idx = self._load_index_unlocked(c_date)
             meta = idx.get("entries", {}).get(cache_key)
             if not meta:

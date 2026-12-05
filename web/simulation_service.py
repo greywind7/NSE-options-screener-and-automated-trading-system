@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
+from copy import deepcopy
 from datetime import datetime
 import hashlib
 import json
@@ -118,10 +119,13 @@ class SimulationService:
         self._current_task: Optional[asyncio.Task] = None
         self.candle_service = CandleService(recordings_dir=recordings_dir)
 
-        # In-memory parquet cache
+        # In-memory parquet + indexed options lookup cache
         self.cached_date: Optional[str] = None
         self.cached_equity_df: Optional[pl.DataFrame] = None
         self.cached_options_df: Optional[pl.DataFrame] = None
+        self.cached_options_by_token: Optional[Dict[str, Any]] = None
+        self.cached_options_catalog: Optional[Dict[str, Any]] = None
+        self.latest_multi_runs: Optional[List[Dict[str, Any]]] = None
 
         # Execution state
         self._is_running: bool = False
@@ -186,7 +190,10 @@ class SimulationService:
         self.regime_classifier.clear_cache()
         self.cached_equity_df = None
         self.cached_options_df = None
+        self.cached_options_by_token = None
+        self.cached_options_catalog = None
         self.cached_date = None
+        self.latest_multi_runs = None
 
         # Safely terminate executor worker threads
         if self.executor:
@@ -198,6 +205,16 @@ class SimulationService:
 
         # Clean up shared memory segments and temporary simulation files
         self._cleanup_temp_files_and_shm()
+
+    def clear_disk_cache(self) -> Dict[str, Any]:
+        """Invalidate and remove all local SimDiskCache binary/index files on disk."""
+        self.cleanup()
+        stats = self.disk_cache.clear_all()
+        _logger.info(
+            f"Cleared SimDiskCache: removed {stats.get('removed_files', 0)} file(s), "
+            f"freed {stats.get('freed_bytes', 0) / (1024 * 1024):.2f} MB"
+        )
+        return stats
 
     def _cleanup_temp_files_and_shm(self) -> None:
         """Remove simulation shared memory segments and lingering temp files."""
@@ -386,10 +403,10 @@ class SimulationService:
                 })
 
         risk_cfg = momentum.get("risk", {})
-        scoring_cfg = momentum.get("scoring_engine_3_0", {})
-        opt_scale_cfg = momentum.get("option_convexity_scaling", {})
         from core.config.config_loader import get_config_manager
         cfg_mgr = get_config_manager()
+        scoring_cfg = cfg_mgr.get_scoring_config()
+        opt_scale_cfg = momentum.get("option_convexity_scaling", {})
         paper_exec = cfg_mgr.get_execution_mode_config("paper")
         delayed_exec = cfg_mgr.get_execution_mode_config("paper_delayed")
         sim_exec = cfg_mgr.get_execution_mode_config("sim")
@@ -467,9 +484,20 @@ class SimulationService:
             return cand_flat
         return cand_hyphen
 
-    def _ensure_cache(self, target_date: str) -> None:
-        """Load and cache parquet data for target date if not already cached."""
+    def _ensure_cache(self, target_date: str, build_index: bool = False) -> None:
+        """Load and cache parquet data (and optional NumPy option index) once per date."""
         if self.cached_date == target_date and self.cached_equity_df is not None:
+            if build_index and self.cached_options_by_token is None and self.cached_options_df is not None and len(self.cached_options_df) > 0:
+                idx_eng = ColumnarSimEngine(
+                    data_path=self._resolve_data_path(target_date),
+                    session_date=target_date,
+                    modes=["paper"],
+                    cached_equity_df=self.cached_equity_df,
+                    cached_options_df=self.cached_options_df,
+                )
+                idx_eng.load_data(build_index=True)
+                self.cached_options_by_token = idx_eng.options_by_token
+                self.cached_options_catalog = idx_eng.options_catalog
             return
 
         self.progress_status = f"Ingesting and caching market dataset for {target_date}..."
@@ -480,11 +508,13 @@ class SimulationService:
             session_date=target_date,
             modes=["paper"],
         )
-        df_eq, df_opt = temp_engine.load_data(build_index=False)
+        df_eq, df_opt = temp_engine.load_data(build_index=build_index)
 
         self.cached_date = target_date
         self.cached_equity_df = df_eq
         self.cached_options_df = df_opt
+        self.cached_options_by_token = temp_engine.options_by_token if build_index else None
+        self.cached_options_catalog = temp_engine.options_catalog if build_index else None
 
     async def run_simulation_job(self, params: Dict[str, Any]) -> Dict[str, Any]:
         """
@@ -866,19 +896,23 @@ class SimulationService:
         progress_cb: Optional[Callable[[str], None]] = None,
         precompute_candles: bool = False,
     ) -> Dict[str, Any]:
-        """Execute one or more trimmed (modes, params) batches sequentially, loading parquet once."""
+        """Execute one or more (modes, params) or multi-capital steps, building Parquet + option index ONCE."""
         if progress_cb:
-            progress_cb(f"Ingesting market dataset once for {target_date}...")
-        self._ensure_cache(target_date)
+            progress_cb(f"Ingesting and indexing market dataset once for {target_date}...")
+        self._ensure_cache(target_date, build_index=True)
 
         combined_matrix: Dict[str, Dict[str, Any]] = {}
         combined_details: Dict[str, Dict[str, Any]] = {}
+        results_by_step: Dict[str, Dict[str, Any]] = {}
         for idx, step in enumerate(worker_plan):
             step_modes = step.get("modes") or ["paper", "paper_delayed"]
             step_params = step.get("params") or {}
+            step_key = step.get("step_key")
+            cap_label = step_params.get("global_settings", {}).get("capital")
             if progress_cb:
+                cap_suffix = f" @ ₹{int(float(cap_label)):,}" if cap_label is not None else ""
                 progress_cb(
-                    f"Simulating {','.join(step_modes)} subset ({idx + 1}/{len(worker_plan)}) for {target_date}..."
+                    f"Simulating {','.join(step_modes)}{cap_suffix} ({idx + 1}/{len(worker_plan)}) for {target_date}..."
                 )
             res = self._execute_simulation_sync(
                 target_date=target_date,
@@ -886,17 +920,294 @@ class SimulationService:
                 progress_cb=progress_cb,
                 precompute_candles=precompute_candles,
             )
+            if step_key is not None:
+                results_by_step[str(step_key)] = res
             for m, tmap in (res.get("matrix") or {}).items():
                 combined_matrix.setdefault(m, {}).update(tmap)
             for m, dmap in (res.get("details") or {}).items():
                 combined_details.setdefault(m, {}).update(dmap)
 
-        return {
+        out: Dict[str, Any] = {
             "date": target_date,
             "cached": False,
             "matrix": combined_matrix,
             "details": combined_details,
         }
+        if results_by_step:
+            out["results_by_step"] = results_by_step
+        return out
+
+    async def run_multi_capital_day_job(self, params: Dict[str, Any]) -> Dict[str, Any]:
+        """
+        Execute one date across multiple capital levels in a SINGLE worker process (outer-by-date),
+        reusing parsed Parquet + contiguous NumPy option index across every capital tier and
+        registering each capital tier into its own separate Batch ID.
+        """
+        cur_task = asyncio.current_task()
+        if self._is_running:
+            other_task_active = (
+                self._current_task is not None
+                and not self._current_task.done()
+                and self._current_task is not cur_task
+            )
+            proc_active = self._current_process is not None and self._current_process.is_alive()
+            if other_task_active or proc_active:
+                raise RuntimeError("A simulation is already in progress.")
+
+        self._current_task = cur_task
+        self.is_running = True
+        result_file = None
+        process = None
+        queue = None
+
+        try:
+            raw_date = params.get("date") or "2026-11-19"
+            target_date = f"{raw_date[:4]}-{raw_date[4:6]}-{raw_date[6:8]}" if (len(raw_date) == 8 and raw_date.isdigit()) else raw_date
+            glob_base = dict(params.get("global_settings") or {})
+            raw_caps = params.get("capitals") or glob_base.get("capitals") or [glob_base.get("capital", 250000.0)]
+            capitals = [float(c) for c in raw_caps if float(c) > 0]
+            if not capitals:
+                capitals = [250000.0]
+
+            run_ids_map = params.get("run_ids_by_capital") or {}
+            batch_ids_map = params.get("batch_ids_by_capital") or {}
+            batch_labels_map = params.get("batch_labels_by_capital") or {}
+            raw_cold = params.get("cold_run_modes") or glob_base.get("cold_run_modes") or []
+            cold_modes = {str(m).strip() for m in raw_cold if str(m).strip()}
+            precompute_candles = bool(params.get("precompute_candles", glob_base.get("precompute_candles", False)))
+
+            self.latest_error = None
+            self.latest_multi_runs = None
+            self.current_job_id = str(params.get("job_id") or f"MCAP-{target_date}")
+            self.progress_status = f"Checking disk cache for {len(capitals)} capital tier(s) on {target_date}..."
+            start_ts = time.time()
+
+            per_cap_meta: List[Dict[str, Any]] = []
+            worker_plan: List[Dict[str, Any]] = []
+
+            for cap in capitals:
+                cap_key_str = str(int(cap)) if abs(cap - int(cap)) < 1e-6 else str(cap)
+                cap_params = deepcopy(params)
+                cap_params.pop("capitals", None)
+                cap_params.pop("run_ids_by_capital", None)
+                cap_params.pop("batch_ids_by_capital", None)
+                cap_params.pop("batch_labels_by_capital", None)
+                cap_params.setdefault("global_settings", {})["capital"] = cap
+
+                run_id = run_ids_map.get(cap_key_str) or run_ids_map.get(str(cap)) or f"RUN-{len(self.runs_history) + len(per_cap_meta) + 1}"
+                batch_id = batch_ids_map.get(cap_key_str) or batch_ids_map.get(str(cap)) or params.get("batch_id")
+                batch_label = batch_labels_map.get(cap_key_str) or batch_labels_map.get(str(cap)) or params.get("batch_label")
+                cap_params["run_id"] = run_id
+                if batch_id:
+                    cap_params["batch_id"] = batch_id
+                if batch_label:
+                    cap_params["batch_label"] = batch_label
+
+                full_cfg = self._build_custom_strategy_cfg(cap_params)
+                specs = resolve_track_cache_specs(
+                    target_date=target_date,
+                    params=cap_params,
+                    strategy_cfg=full_cfg,
+                    recordings_dir=self.recordings_dir,
+                )
+                cached_records: Dict[Tuple[str, str], Dict[str, Any]] = {}
+                missed_by_mode: Dict[str, List[Dict[str, Any]]] = {}
+                hit_tracks: List[str] = []
+                ran_tracks: List[str] = []
+                for sp in specs:
+                    m = sp["mode"]
+                    tr = sp["track_name"]
+                    if m not in cold_modes:
+                        drec = self.disk_cache.get(target_date, sp["cache_key"])
+                        if drec is not None:
+                            cached_records[(m, tr)] = drec
+                            hit_tracks.append(f"{m}:{tr}")
+                            continue
+                    missed_by_mode.setdefault(m, []).append(sp)
+                    ran_tracks.append(f"{m}:{tr}")
+
+                step_groups: List[str] = []
+                if missed_by_mode:
+                    plan_groups: Dict[Tuple[str, ...], List[str]] = {}
+                    for m, m_specs in missed_by_mode.items():
+                        plan_groups.setdefault(tuple(sp["track_name"] for sp in m_specs), []).append(m)
+                    for g_idx, (t_tuple, g_modes) in enumerate(plan_groups.items()):
+                        s_key = f"{cap_key_str}::{g_idx}"
+                        sub_p = build_params_subset_for_tracks(cap_params, g_modes[0], list(t_tuple))
+                        sub_p["global_settings"]["modes"] = list(g_modes)
+                        sub_p["global_settings"]["capital"] = cap
+                        worker_plan.append({"step_key": s_key, "modes": list(g_modes), "params": sub_p})
+                        step_groups.append(s_key)
+
+                per_cap_meta.append({
+                    "cap": cap,
+                    "cap_key": cap_key_str,
+                    "params": cap_params,
+                    "run_id": run_id,
+                    "batch_id": batch_id,
+                    "batch_label": batch_label,
+                    "specs": specs,
+                    "cached_records": cached_records,
+                    "missed_by_mode": missed_by_mode,
+                    "hit_tracks": hit_tracks,
+                    "ran_tracks": ran_tracks,
+                    "step_keys": step_groups,
+                })
+
+            fresh_steps: Dict[str, Dict[str, Any]] = {}
+            if worker_plan:
+                self.progress_status = f"Running multi-capital worker ({len(capitals)} tiers) on {target_date}..."
+                temp_fd, result_file = tempfile.mkstemp(prefix=f"sim_mcap_{target_date}_", suffix=".pkl")
+                os.close(temp_fd)
+                ctx = mp.get_context("spawn")
+                queue = ctx.Queue()
+                process = ctx.Process(
+                    target=_simulation_worker_process,
+                    args=(queue, result_file, target_date, worker_plan, self.recordings_dir, precompute_candles),
+                    daemon=True,
+                )
+                self._current_process = process
+                process.start()
+
+                raw_out = None
+                while process.is_alive() or not queue.empty():
+                    while True:
+                        try:
+                            msg = queue.get_nowait()
+                        except Exception:
+                            break
+                        if msg.get("type") == "progress":
+                            self.progress_status = msg.get("status", self.progress_status)
+                        elif msg.get("type") == "error":
+                            raise RuntimeError(msg.get("error", "Multi-capital worker error"))
+                        elif msg.get("type") == "done":
+                            rp = msg.get("file", result_file)
+                            if os.path.exists(rp):
+                                with open(rp, "rb") as f:
+                                    raw_out = pickle.load(f)
+                                try:
+                                    os.remove(rp)
+                                except Exception:
+                                    pass
+                    if raw_out is not None:
+                        break
+                    if not process.is_alive():
+                        if process.exitcode != 0 and raw_out is None:
+                            raise RuntimeError(f"Multi-capital worker crashed ({process.exitcode})")
+                        break
+                    await asyncio.sleep(0.1)
+
+                if raw_out is None and result_file and os.path.exists(result_file):
+                    with open(result_file, "rb") as f:
+                        raw_out = pickle.load(f)
+                if raw_out is None:
+                    raise RuntimeError("Multi-capital worker finished without results.")
+                fresh_steps = raw_out.get("results_by_step") or {}
+
+            elapsed = round(time.time() - start_ts, 2)
+            created_runs: List[Dict[str, Any]] = []
+            for meta in per_cap_meta:
+                cached_records = meta["cached_records"]
+                missed_by_mode = meta["missed_by_mode"]
+                if missed_by_mode:
+                    merged_m: Dict[str, Any] = {}
+                    merged_d: Dict[str, Any] = {}
+                    for sk in meta["step_keys"]:
+                        sr = fresh_steps.get(sk) or {}
+                        for m_n, tmap in (sr.get("matrix") or {}).items():
+                            merged_m.setdefault(m_n, {}).update(tmap)
+                        for m_n, dmap in (sr.get("details") or {}).items():
+                            merged_d.setdefault(m_n, {}).update(dmap)
+                    for m_n, m_specs in missed_by_mode.items():
+                        is_cold = m_n in cold_modes
+                        for sp in m_specs:
+                            tr = sp["track_name"]
+                            t_mat = (merged_m.get(m_n) or {}).get(tr) or {
+                                "trades": 0, "wins": 0, "losses": 0, "win_rate": 0.0,
+                                "gross_pnl": 0.0, "brokerage": 0.0, "net_pnl": 0.0,
+                                "max_dd": 0.0, "max_dd_pct": 0.0, "profit_factor": 0.0,
+                            }
+                            t_det = (merged_d.get(m_n) or {}).get(tr) or {"trades": [], "curve": []}
+                            self.disk_cache.put(
+                                target_date=target_date,
+                                cache_key=sp["cache_key"],
+                                mode=m_n,
+                                track_name=tr,
+                                matrix_stats=t_mat,
+                                details=t_det,
+                                is_cold_run=is_cold,
+                                track_config=sp.get("track_config"),
+                            )
+                            cached_records[(m_n, tr)] = {
+                                "matrix": t_mat,
+                                "details": t_det if precompute_candles else strip_chart_data_from_details(t_det),
+                            }
+
+                cap_res = self._assemble_cached_results(
+                    target_date=target_date,
+                    specs=meta["specs"],
+                    records_by_key=cached_records,
+                    cache_stats={
+                        "hits": len(meta["hit_tracks"]),
+                        "misses": len(meta["ran_tracks"]),
+                        "cold_runs": 0,
+                        "hit_tracks": meta["hit_tracks"],
+                        "ran_tracks": meta["ran_tracks"],
+                    },
+                    fully_cached=(not missed_by_mode),
+                )
+                r_id = meta["run_id"]
+                b_id = meta["batch_id"]
+                self.runs_history[r_id] = {
+                    "id": r_id,
+                    "date": target_date,
+                    "batch_id": b_id,
+                    "capital": meta["cap"],
+                    "params": meta["params"],
+                    "results": cap_res,
+                    "runtime": elapsed if missed_by_mode else 0.01,
+                    "cached": not bool(missed_by_mode),
+                    "timestamp": datetime.now(IST).strftime("%H:%M:%S"),
+                }
+                if b_id:
+                    self._register_run_in_batch(
+                        batch_id=str(b_id),
+                        run_id=r_id,
+                        label=meta["batch_label"],
+                    )
+                self.latest_results = cap_res
+                self.latest_params = meta["params"]
+                created_runs.append({
+                    "run_id": r_id,
+                    "date": target_date,
+                    "capital": meta["cap"],
+                    "batch_id": b_id,
+                    "runtime": self.runs_history[r_id]["runtime"],
+                    "cached": self.runs_history[r_id]["cached"],
+                })
+
+            self.last_run_time = elapsed
+            self.progress_status = f"Completed {len(capitals)} capital tier(s) for {target_date}"
+            out_payload = {"status": "completed", "date": target_date, "runs": created_runs}
+            self.latest_multi_runs = created_runs
+            return out_payload
+        except Exception as e:
+            self.latest_error = str(e)
+            self.progress_status = f"Failed: {e}"
+            return {"status": "failed", "error": str(e)}
+        finally:
+            self.is_running = False
+            self._current_process = None
+            if queue is not None:
+                try:
+                    queue.close()
+                except Exception:
+                    pass
+            if result_file and os.path.exists(result_file):
+                try:
+                    os.remove(result_file)
+                except Exception:
+                    pass
 
     def _execute_simulation_sync(
         self,
@@ -908,7 +1219,7 @@ class SimulationService:
         """Synchronous execution inside dedicated worker process."""
         if progress_cb:
             progress_cb(f"Ingesting and caching market dataset for {target_date}...")
-        self._ensure_cache(target_date)
+        self._ensure_cache(target_date, build_index=True)
 
         msg = f"Executing simulation across modes for {target_date}..."
         self.progress_status = msg
@@ -948,6 +1259,8 @@ class SimulationService:
             shm_name=f"shm_sim_ohlc_{os.getpid()}",
             cached_equity_df=self.cached_equity_df,
             cached_options_df=self.cached_options_df,
+            cached_options_by_token=self.cached_options_by_token,
+            cached_options_catalog=self.cached_options_catalog,
         )
 
         try:
@@ -1215,17 +1528,21 @@ class SimulationService:
             if glob.get("gst_pct") is not None
             else float(mom_cfg.get("gst_pct", DEFAULT_GST_PCT))
         )
+        scoring_ver = str(cfg_mgr.get_scoring_version())
+        scoring_key = "scoring_engine_3_0" if scoring_ver.startswith("3") else "scoring_engine_4_0"
         return {
             "strategies": {
                 "momentum": {
                     "enabled_tracks": enabled_spec,
                     "tracks": track_params_dict,
                     "track_profile": params.get("track_profile", "default"),
+                    "scoring_version": scoring_ver,
                     "brokerage_per_order": brok_val,
                     "sell_premium_charge_pct": sell_pct_val,
                     "gst_pct": gst_val,
                     "entry_freeze_time": glob.get("entry_freeze_time", "15:00"),
                     "eod_squareoff_time": glob.get("eod_squareoff_time", "15:15"),
+                    scoring_key: base_scoring,
                     "scoring_engine_3_0": base_scoring,
                     "option_convexity_scaling": base_opt_scale,
                     "risk": base_risk,

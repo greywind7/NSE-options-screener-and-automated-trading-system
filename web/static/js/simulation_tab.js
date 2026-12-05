@@ -205,6 +205,23 @@ window.SimulationTab = {
     }
   },
 
+  async clearLocalDiskCache() {
+    try {
+      const res = await fetch("/api/sim/cache/clear", { method: "POST" });
+      const data = res.ok ? await res.json() : {};
+      const bootId = data.server_boot_id || localStorage.getItem("sim_server_boot_id");
+      this.clearRunsLocally(bootId);
+      if (window.App && window.App.showToast) {
+        const mb = ((data.freed_bytes || 0) / (1024 * 1024)).toFixed(2);
+        window.App.showToast(`Cleared ${data.removed_files || 0} local cache file(s) (${mb} MB freed).`, "success");
+      }
+    } catch (e) {
+      if (window.App && window.App.showToast) {
+        window.App.showToast(`Failed clearing cache: ${e}`, "error");
+      }
+    }
+  },
+
   async clearAllRunsAndTempFiles() {
     try {
       const res = await fetch("/api/sim/clear", { method: "POST" });
@@ -282,6 +299,12 @@ window.SimulationTab = {
     const clearRunsBtn = document.getElementById("sim-clear-runs-btn");
     if (clearRunsBtn) {
       clearRunsBtn.addEventListener("click", () => this.clearAllRunsAndTempFiles());
+    }
+
+    // Clear Local Disk Cache button
+    const clearCacheBtn = document.getElementById("sim-clear-cache-btn");
+    if (clearCacheBtn) {
+      clearCacheBtn.addEventListener("click", () => this.clearLocalDiskCache());
     }
 
     // Track Profile selector change
@@ -719,6 +742,18 @@ window.SimulationTab = {
     return list;
   },
 
+  parseCapitalsInput(raw) {
+    const parts = String(raw || "250000")
+      .split(",")
+      .map((s) => parseFloat(s.trim()))
+      .filter((v) => !isNaN(v) && v > 0);
+    const unique = [];
+    for (const c of parts) {
+      if (!unique.includes(c)) unique.push(c);
+    }
+    return unique.length > 0 ? unique : [250000];
+  },
+
   gatherPayload() {
     const date = document.getElementById("sim-date-select").value;
 
@@ -730,8 +765,12 @@ window.SimulationTab = {
     if (document.getElementById("sim-cold-paper")?.checked) cold_run_modes.push("paper");
     if (document.getElementById("sim-cold-delayed")?.checked) cold_run_modes.push("paper_delayed");
 
+    const rawCapStr = document.getElementById("sim-capital").value;
+    const capitals = this.parseCapitalsInput(rawCapStr);
+
     const global_settings = {
-      capital: parseFloat(document.getElementById("sim-capital").value),
+      capital: capitals[0],
+      capitals: capitals,
       min_delay_ms: parseFloat(document.getElementById("sim-min-delay").value),
       max_delay_ms: parseFloat(document.getElementById("sim-max-delay").value),
       brokerage_per_order: parseFloat(document.getElementById("sim-brokerage").value),
@@ -792,6 +831,11 @@ window.SimulationTab = {
 
   async startSingleSimulation() {
     const payload = this.gatherPayload();
+    const capitals = payload.global_settings?.capitals || [payload.global_settings?.capital || 250000];
+    if (capitals.length > 1) {
+      await this.startMultiCapitalSingleDay(payload, capitals);
+      return;
+    }
     const btn = document.getElementById("sim-run-btn");
     const statusText = document.getElementById("sim-status-text");
 
@@ -962,6 +1006,126 @@ window.SimulationTab = {
     });
   },
 
+  async startMultiCapitalSingleDay(basePayload, capitals) {
+    const btn = document.getElementById("sim-run-btn");
+    const statusText = document.getElementById("sim-status-text");
+    if (btn) btn.disabled = true;
+    if (statusText) statusText.innerHTML = `<span class="spinner"></span> Running ${capitals.length} capital tiers...`;
+    try {
+      const mRuns = await this.runMultiCapDayAsync(basePayload.date, basePayload, capitals, {});
+      const navTab = document.getElementById("nav-tab-sim-results");
+      if (navTab) navTab.style.display = "inline-flex";
+      if (mRuns.length > 0 && window.App?.showToast) {
+        window.App.showToast(`Multi-capital simulation completed (${mRuns.length} runs)!`, "success");
+      }
+      if (statusText) statusText.innerText = `Completed ${mRuns.length} capital runs!`;
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  },
+
+  async runMultiCapDayAsync(curDate, basePayload, capitals, batchInfoByCap) {
+    const jobId = `MCAP-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+    const runIdsByCap = {};
+    const batchIdsByCap = {};
+    const batchLabelsByCap = {};
+    const placeholderRuns = [];
+
+    for (const cap of capitals) {
+      this._batchRunSeq = (this._batchRunSeq || 0) + 1;
+      const capKey = String(Math.round(cap));
+      const rId = `RUN-${Date.now()}-${this._batchRunSeq}`;
+      runIdsByCap[capKey] = rId;
+      const bInfo = batchInfoByCap[capKey];
+      if (bInfo) {
+        batchIdsByCap[capKey] = bInfo.batchId;
+        batchLabelsByCap[capKey] = bInfo.batchLabel;
+      }
+      const pRun = {
+        id: rId,
+        date: `${curDate} (₹${cap.toLocaleString("en-IN")})`,
+        batch_id: bInfo ? bInfo.batchId : null,
+        startTime: new Date().toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", second: "2-digit" }),
+        status: "in_progress",
+        progressText: "Queued (shared dataset)...",
+        payload: JSON.parse(JSON.stringify(basePayload)),
+        runtime: null,
+        results: null,
+        error: null,
+      };
+      this.runs.unshift(pRun);
+      placeholderRuns.push(pRun);
+    }
+    this.renderRunsList();
+    this.saveRunsToStorage();
+
+    try {
+      const reqBody = JSON.parse(JSON.stringify(basePayload));
+      reqBody.date = curDate;
+      reqBody.job_id = jobId;
+      reqBody.capitals = capitals;
+      reqBody.run_ids_by_capital = runIdsByCap;
+      reqBody.batch_ids_by_capital = batchIdsByCap;
+      reqBody.batch_labels_by_capital = batchLabelsByCap;
+      const res = await fetch("/api/sim/multi_capital_day", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(reqBody),
+      });
+      if (!res.ok) {
+        throw new Error("Failed launching multi-capital day");
+      }
+    } catch (e) {
+      placeholderRuns.forEach((r) => {
+        r.status = "failed";
+        r.error = String(e);
+      });
+      this.renderRunsList();
+      this.saveRunsToStorage();
+      return [];
+    }
+
+    return new Promise((resolve) => {
+      let pollCount = 0;
+      const timer = setInterval(async () => {
+        try {
+          pollCount++;
+          const stRes = await fetch("/api/sim/status");
+          if (!stRes.ok) return;
+          const st = await stRes.json();
+          if (st.is_running) {
+            placeholderRuns.forEach((r) => { r.progressText = st.progress_status || "Simulating..."; });
+            this.renderRunsList();
+            return;
+          }
+          if (!st.multi_runs && !st.error && pollCount < 10) return;
+          clearInterval(timer);
+          for (const r of placeholderRuns) {
+            if (st.error) {
+              r.status = "failed";
+              r.error = st.error;
+            } else {
+              await this.fetchRunResults(r, false);
+              if (r.results) {
+                r.status = "completed";
+                r.runtime = st.last_run_time || 0.0;
+              } else {
+                r.status = "failed";
+                r.error = "Results not found";
+              }
+            }
+          }
+          this.renderRunsList();
+          this.saveRunsToStorage();
+          resolve(placeholderRuns.filter((r) => r.status === "completed"));
+        } catch (e) {
+          clearInterval(timer);
+          resolve([]);
+        }
+      }, 700);
+    });
+  },
+
   async startBatchSimulation() {
     if (this._isBatchRunning) {
       window.App.showToast("A batch simulation is already running.", "info");
@@ -993,10 +1157,75 @@ window.SimulationTab = {
     if (progBox) progBox.style.display = "flex";
 
     const basePayload = this.gatherPayload();
-    this._batchSeq = (this._batchSeq || 0) + 1;
-    const batchId = `BATCH-${Date.now()}-${this._batchSeq}`;
+    const capitals = basePayload.global_settings?.capitals || [basePayload.global_settings?.capital || 250000];
     const profileTag = basePayload.track_profile || "default";
     const timeTag = new Date().toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: false });
+
+    if (capitals.length > 1) {
+      // Multi-capital Batch Mode: separate Batch per capital tier, outer-by-date to reuse Parquet & option index!
+      const batchInfoByCap = {};
+      const runIdsByBatch = {};
+      for (const cap of capitals) {
+        this._batchSeq = (this._batchSeq || 0) + 1;
+        const capKey = String(Math.round(cap));
+        const bId = `BATCH-${Date.now()}-${this._batchSeq}`;
+        const capTag = `₹${cap.toLocaleString("en-IN")}`;
+        batchInfoByCap[capKey] = {
+          batchId: bId,
+          batchLabel: `Batch #${this._batchSeq} (${capTag}, ${profileTag}, ${timeTag}): ${fromDate} → ${toDate}`,
+        };
+        runIdsByBatch[bId] = [];
+      }
+
+      let totalCompleted = 0;
+      try {
+        for (let i = 0; i < rangeDates.length; i++) {
+          const curDate = rangeDates[i];
+          const pct = Math.round((i / rangeDates.length) * 100);
+          if (progFill) progFill.style.width = `${pct}%`;
+          if (progPct) progPct.innerText = `${pct}%`;
+          if (progStatus) progStatus.innerText = `Running ${i + 1}/${rangeDates.length} (${capitals.length} capitals): ${curDate}`;
+          if (statusText) statusText.innerText = `Multi-cap batch simulating: ${curDate}...`;
+
+          const doneRuns = await this.runMultiCapDayAsync(curDate, basePayload, capitals, batchInfoByCap);
+          for (const dr of doneRuns) {
+            totalCompleted++;
+            if (dr.batch_id && runIdsByBatch[dr.batch_id]) {
+              runIdsByBatch[dr.batch_id].push(dr.id);
+            }
+          }
+          await new Promise((r) => setTimeout(r, 300));
+        }
+        for (const [bId, rIds] of Object.entries(runIdsByBatch)) {
+          const bInfo = Object.values(batchInfoByCap).find((x) => x.batchId === bId);
+          if (rIds.length > 0 && bInfo) {
+            try {
+              await fetch("/api/sim/batches", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ batch_id: bId, label: bInfo.batchLabel, run_ids: rIds }),
+              });
+            } catch (_) { }
+          }
+        }
+        if (progFill) progFill.style.width = "100%";
+        if (progPct) progPct.innerText = "100%";
+        if (progStatus) progStatus.innerText = `Completed ${capitals.length} Capital Batches (${totalCompleted} runs)`;
+        if (statusText) statusText.innerText = `Multi-capital batch complete (${capitals.length} separate batches)! ⚡`;
+        const navTab = document.getElementById("nav-tab-sim-results");
+        if (navTab) navTab.style.display = "inline-flex";
+        if (window.App?.showToast) {
+          window.App.showToast(`Created ${capitals.length} separate capital batches (${totalCompleted} runs)!`, "success");
+        }
+      } finally {
+        this._isBatchRunning = false;
+        if (runBtn) runBtn.disabled = false;
+      }
+      return;
+    }
+
+    this._batchSeq = (this._batchSeq || 0) + 1;
+    const batchId = `BATCH-${Date.now()}-${this._batchSeq}`;
     const batchLabel = `Batch #${this._batchSeq} (${profileTag}, ${timeTag}): ${fromDate} → ${toDate}`;
     const batchRunIds = [];
 
@@ -2138,9 +2367,10 @@ window.SimulationTab = {
 
   SPOTLIGHT_METRIC_SPECS: [
     { key: "highest_net", title: "🏆 Highest Net P&L", tag: "Net P&L", color: "#10b981" },
+    { key: "highest_avg_rank", title: "🥇 Highest Avg Rank", tag: "Avg Rank", color: "#fbbf24" },
+    { key: "highest_cum_rank", title: "🎯 Highest Cum Rank (2nd)", tag: "Cum Rank", color: "#a3e635" },
     { key: "best_calmar", title: "📐 Best Calmar (Ret/DD)", tag: "Calmar", color: "#00f0ff" },
     { key: "most_consistent", title: "📈 Most Consistent (45°)", tag: "45° Slope", color: "#38bdf8" },
-    { key: "max_green_days", title: "📅 Max Green Days", tag: "Max Green", color: "#a3e635" },
     { key: "lowest_drawdown", title: "🛡️ Lowest Max Drawdown", tag: "Low DD", color: "#f59e0b" },
     { key: "best_delayed_retention", title: "⚡ Best Delayed Retention", tag: "Delayed Ret", color: "#c084fc" },
   ],
@@ -2350,7 +2580,7 @@ window.SimulationTab = {
     });
 
     if (rows.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="16" class="text-center" style="padding:24px; color:var(--text-dim);">No tracks match current regime/mode filter.</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="18" class="text-center" style="padding:24px; color:var(--text-dim);">No tracks match current regime/mode filter.</td></tr>`;
       return;
     }
 
@@ -2364,12 +2594,16 @@ window.SimulationTab = {
       const pfText = r.profit_factor_inf ? "INF" : r.profit_factor.toFixed(2);
       const delText = r.delayed_retention_pct !== null && r.delayed_retention_pct !== undefined ? `${r.delayed_retention_pct.toFixed(1)}%` : "-";
       const slopeVal = (r.linearity_score !== null && r.linearity_score !== undefined) ? `${r.linearity_score.toFixed(1)}` : "-";
+      const avgRkStr = (r.avg_rank !== null && r.avg_rank !== undefined) ? `#${Number(r.avg_rank).toFixed(2)}` : "-";
+      const cumRkStr = (r.cum_rank !== null && r.cum_rank !== undefined) ? `#${Number(r.cum_rank).toFixed(2)}` : "-";
 
       tr.innerHTML = `
         <td class="font-mono text-center" style="color:var(--text-dim);">${idx + 1}</td>
         <td><span class="badge badge-${r.mode}">${r.mode.toUpperCase()}</span></td>
         <td style="font-weight:600; color:#fff;">${r.track}</td>
         <td class="font-mono text-center">${r.sessions}</td>
+        <td class="font-mono text-center" style="color:#fbbf24; font-weight:700;">${avgRkStr}</td>
+        <td class="font-mono text-center" style="color:#a3e635; font-weight:700;">${cumRkStr}</td>
         <td class="font-mono text-center">${r.daily_win_rate_pct.toFixed(1)}% <span style="color:var(--text-dim); font-size:10px;">(${r.green_days}/${r.sessions})</span></td>
         <td class="font-mono text-center">${r.trades}</td>
         <td class="font-mono text-center">${r.win_rate_pct.toFixed(1)}%</td>

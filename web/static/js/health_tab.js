@@ -6,6 +6,7 @@
 window.HealthTab = {
   initialized: false,
   autoRefreshTimer: null,
+  selectedTier: "ALL",
   selectedFile: "ALL",
   selectedLevel: "ALL",
   selectedDate: "",
@@ -42,8 +43,11 @@ window.HealthTab = {
 
   async pollStatus() {
     try {
-      const dateQ = this.selectedDate ? `?date=${encodeURIComponent(this.selectedDate)}` : "";
-      const res = await fetch(`/api/health/status${dateQ}`);
+      const qs = new URLSearchParams();
+      if (this.selectedDate) qs.set("date", this.selectedDate);
+      if (this.selectedTier && this.selectedTier !== "ALL") qs.set("tier", this.selectedTier);
+      const qStr = qs.toString() ? `?${qs.toString()}` : "";
+      const res = await fetch(`/api/health/status${qStr}`);
       if (!res.ok) return;
       const data = await res.json();
       if (!this.selectedDate && data.date) {
@@ -57,6 +61,24 @@ window.HealthTab = {
       }
     } catch (e) {
       console.error("Failed polling health status:", e);
+    }
+  },
+
+  async acknowledgeAlerts() {
+    try {
+      const res = await fetch("/api/health/ack", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ date: this.selectedDate || "" }),
+      });
+      if (res.ok) {
+        if (window.App?.showToast) {
+          window.App.showToast("System alerts acknowledged — banner reset to GREEN.", "success");
+        }
+        await this.pollStatus();
+      }
+    } catch (e) {
+      console.error("Failed acknowledging health alerts:", e);
     }
   },
 
@@ -91,8 +113,8 @@ window.HealthTab = {
         st === "red"
           ? "🚨 SYSTEM STATUS: RED (IMMEDIATE ATTENTION REQUIRED)"
           : st === "yellow"
-          ? "⚠️ SYSTEM STATUS: YELLOW (WARNINGS / FREEZE ACTIVE)"
-          : "✅ SYSTEM STATUS: GREEN (HEALTHY)";
+            ? "⚠️ SYSTEM STATUS: YELLOW (WARNINGS / FREEZE ACTIVE)"
+            : "✅ SYSTEM STATUS: GREEN (HEALTHY)";
       title.style.color =
         st === "red" ? "#fecaca" : st === "yellow" ? "var(--accent-amber)" : "var(--accent-green)";
     }
@@ -193,18 +215,16 @@ window.HealthTab = {
       const stateLabel = shm.active
         ? `ACTIVE (${shm.backend || "mmap"})`
         : shm.skipped
-        ? "TEST_SKIP"
-        : "OFFLINE (Start Core / Market Not Live)";
+          ? "TEST_SKIP"
+          : "OFFLINE (Start Core / Market Not Live)";
       parts.push(
-        `<span class="badge ${shm.active ? "badge-win" : shm.skipped ? "badge-closed" : "badge-reason"}" title="${
-          shm.reason || shm.path || shm.name
+        `<span class="badge ${shm.active ? "badge-win" : shm.skipped ? "badge-closed" : "badge-reason"}" title="${shm.reason || shm.path || shm.name
         }">SHM ${shm.name}: ${stateLabel}</span>`
       );
     }
     sockets.forEach((s) => {
       parts.push(
-        `<span class="badge ${s.active ? "badge-win" : "badge-closed"}" title="${s.path}">${s.name}: ${
-          s.active ? "BOUND" : "ABSENT"
+        `<span class="badge ${s.active ? "badge-win" : "badge-closed"}" title="${s.path}">${s.name}: ${s.active ? "BOUND" : "ABSENT"
         }</span>`
       );
     });
@@ -257,6 +277,7 @@ window.HealthTab = {
       const params = new URLSearchParams({
         file: this.selectedFile || "ALL",
         level: this.selectedLevel || "ALL",
+        tier: this.selectedTier || "ALL",
         q: this.searchQuery || "",
         limit: String(limit),
       });
@@ -317,6 +338,21 @@ window.HealthTab = {
     document.getElementById("health-refresh-btn")?.addEventListener("click", () => {
       this.pollStatus();
       this.fetchLogs();
+    });
+
+    document.getElementById("health-ack-btn")?.addEventListener("click", () => {
+      this.acknowledgeAlerts();
+    });
+
+    document.querySelectorAll(".health-tier-pill").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".health-tier-pill").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        this.selectedTier = btn.getAttribute("data-tier") || "ALL";
+        this.selectedFile = "ALL";
+        this.pollStatus();
+        this.fetchLogs();
+      });
     });
 
     document.getElementById("health-log-file-select")?.addEventListener("change", (e) => {

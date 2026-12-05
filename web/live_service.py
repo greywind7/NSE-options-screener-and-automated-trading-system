@@ -45,6 +45,7 @@ class LiveService:
 
         # Cached parsed state
         self._cached_trades_by_mode_track: Dict[Tuple[str, str], List[Dict[str, Any]]] = {}
+        self._latency_by_mode: Dict[str, List[Dict[str, Any]]] = {}
         self._journal_mtimes: Dict[str, float] = {}
 
     async def start(self) -> None:
@@ -210,6 +211,7 @@ class LiveService:
 
         modes = ["paper", "paper_delayed", "live", "sim"]
         trades_by_mode_track: Dict[Tuple[str, str], List[Dict[str, Any]]] = {}
+        latency_by_mode: Dict[str, List[Dict[str, Any]]] = {}
         all_open_tokens: Set[str] = set()
 
         # Read journal files in resolved directories
@@ -227,9 +229,11 @@ class LiveService:
                 matched_mode = "paper"
                 matched_track = stem
 
-            trades = self._read_journal_trades(fpath, matched_mode, matched_track)
+            trades, lat_samples = self._read_journal_trades(fpath, matched_mode, matched_track, include_latency=True)
             key = (matched_mode, matched_track)
             trades_by_mode_track[key] = trades
+            if lat_samples:
+                latency_by_mode.setdefault(matched_mode, []).extend(lat_samples)
 
             for tr in trades:
                 if tr.get("status") == "OPEN":
@@ -239,6 +243,7 @@ class LiveService:
 
         self.active_open_tokens = all_open_tokens
         self._cached_trades_by_mode_track = trades_by_mode_track
+        self._latency_by_mode = latency_by_mode
         self._journal_mtimes = current_mtimes
         self._cache_date = date_str
         self._last_scan_ts = now
@@ -281,9 +286,12 @@ class LiveService:
         except Exception:
             pass
 
-    def _read_journal_trades(self, filepath: str, mode: str, track: str) -> List[Dict[str, Any]]:
-        """Parse journal JSONL and reconstruct complete trade lifecycle."""
+    def _read_journal_trades(
+        self, filepath: str, mode: str, track: str, include_latency: bool = False
+    ) -> Any:
+        """Parse journal JSONL and reconstruct complete trade lifecycle (plus optional SYSTEM_LATENCY)."""
         trades_map: Dict[str, Dict[str, Any]] = {}
+        lat_samples: List[Dict[str, Any]] = []
 
         try:
             with open(filepath, "r", encoding="utf-8") as f:
@@ -294,6 +302,16 @@ class LiveService:
                         record = json.loads(line)
                         event = record.get("event")
                         data = record.get("data", {})
+                        if event == "SYSTEM_LATENCY":
+                            if include_latency:
+                                lat_samples.append({
+                                    "transaction_type": str(data.get("transaction_type") or "UNKNOWN").upper(),
+                                    "internal_system_ms": float(data.get("internal_system_ms") or 0.0),
+                                    "broker_rtt_ms": float(data.get("broker_rtt_ms") or 0.0),
+                                    "total_latency_ms": float(data.get("total_latency_ms") or 0.0),
+                                    "timestamp": float(data.get("timestamp") or record.get("timestamp") or 0.0),
+                                })
+                            continue
                         trade_id = data.get("trade_id")
                         if not trade_id:
                             continue
@@ -366,7 +384,35 @@ class LiveService:
         except Exception:
             pass
 
+        if include_latency:
+            return list(trades_map.values()), lat_samples
         return list(trades_map.values())
+
+    @staticmethod
+    def _summarize_latency(samples: List[Dict[str, Any]]) -> Dict[str, Any]:
+        if not samples:
+            return {
+                "sample_count": 0,
+                "avg_system_latency_ms": None,
+                "p95_system_latency_ms": None,
+                "max_system_latency_ms": None,
+                "avg_broker_rtt_ms": None,
+                "by_tx_type": {},
+            }
+        sys_vals = sorted(float(s["internal_system_ms"]) for s in samples)
+        brk_vals = [float(s["broker_rtt_ms"]) for s in samples if float(s["broker_rtt_ms"]) > 0.0]
+        p95_idx = min(len(sys_vals) - 1, int(0.95 * (len(sys_vals) - 1)))
+        by_tx: Dict[str, List[float]] = {}
+        for s in samples:
+            by_tx.setdefault(s["transaction_type"], []).append(float(s["internal_system_ms"]))
+        return {
+            "sample_count": len(samples),
+            "avg_system_latency_ms": round(sum(sys_vals) / len(sys_vals), 3),
+            "p95_system_latency_ms": round(sys_vals[p95_idx], 3),
+            "max_system_latency_ms": round(sys_vals[-1], 3),
+            "avg_broker_rtt_ms": round(sum(brk_vals) / len(brk_vals), 3) if brk_vals else 0.0,
+            "by_tx_type": {k: round(sum(v) / len(v), 3) for k, v in sorted(by_tx.items())},
+        }
 
     def _build_live_summary(self) -> Dict[str, Any]:
         """Aggregate current trades into live summary grouped by mode and track."""
@@ -414,9 +460,23 @@ class LiveService:
             tot_mtm += stats["mtm_pnl"]
             tot_net += stats["net_pnl"]
 
+        for m_name, m_data in modes_dict.items():
+            m_tr_cnt = max(1, len(m_data["tracks"]))
+            m_sum = m_data["summary"]
+            m_sum["avg_track_gross_pnl"] = round(m_sum["gross_pnl"] / m_tr_cnt, 2)
+            m_sum["avg_track_mtm_pnl"] = round(m_sum["mtm_pnl"] / m_tr_cnt, 2)
+            m_sum["avg_track_net_pnl"] = round(m_sum["net_pnl"] / m_tr_cnt, 2)
+            m_sum["latency_telemetry"] = self._summarize_latency(self._latency_by_mode.get(m_name, []))
+
+        all_lat_samples: List[Dict[str, Any]] = []
+        for s_list in self._latency_by_mode.values():
+            all_lat_samples.extend(s_list)
+        overall_latency = self._summarize_latency(all_lat_samples)
+
         tot_closed = tot_trades - tot_open
         active_track_names = set(track for (mode, track) in self._cached_trades_by_mode_track.keys())
         n_active = len(active_track_names) if active_track_names else 1
+        n_mode_track_entries = max(1, len(self._cached_trades_by_mode_track))
 
         overall = {
             "trades": tot_trades,
@@ -430,11 +490,13 @@ class LiveService:
             "brokerage": round(tot_brokerage, 2),
             "mtm_pnl": round(tot_mtm, 2),
             "net_pnl": round(tot_net, 2),
-            "avg_track_gross_pnl": round(tot_gross / n_active, 2),
-            "avg_track_mtm_pnl": round(tot_mtm / n_active, 2),
-            "avg_track_net_pnl": round(tot_net / n_active, 2),
+            "avg_track_gross_pnl": round(tot_gross / n_mode_track_entries, 2),
+            "avg_track_mtm_pnl": round(tot_mtm / n_mode_track_entries, 2),
+            "avg_track_net_pnl": round(tot_net / n_mode_track_entries, 2),
             "raw_total_net": round(tot_net, 2),
             "active_tracks_count": n_active,
+            "mode_track_entries_count": n_mode_track_entries,
+            "latency_telemetry": overall_latency,
         }
 
         return {

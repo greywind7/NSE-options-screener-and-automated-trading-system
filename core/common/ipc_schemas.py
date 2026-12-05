@@ -19,6 +19,7 @@ class EquityTickEvent:
     ask_qty: int = 0
     exchange_timestamp: float = 0.0
     received_timestamp: float = 0.0
+    recv_ns: int = 0
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -36,6 +37,7 @@ class OptionDepthTickEvent:
     ask_qty: int = 0
     exchange_timestamp: float = 0.0
     received_timestamp: float = 0.0
+    recv_ns: int = 0
     bids: List[List[float]] = field(default_factory=list)  # [[price, qty, orders], ...]
     asks: List[List[float]] = field(default_factory=list)  # [[price, qty, orders], ...]
     oi: float = 0.0
@@ -140,6 +142,7 @@ class QuoteDepthUpdate:
     timestamp: float
     bids: List[List[float]] = field(default_factory=list)
     asks: List[List[float]] = field(default_factory=list)
+    recv_ns: int = 0
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -162,6 +165,10 @@ class SetupAlert:
     pole_low: Optional[float] = None
     strategy_id: str = "momentum"
     strategy_tags: Dict[str, Any] = field(default_factory=dict)
+    buy_share: float = 0.5
+    effort_res: float = 0.0
+    tick_received_ns: int = 0
+    scoring_emit_ns: int = 0
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -187,6 +194,13 @@ class ActionableOpportunity:
     strategy_id: str = "momentum"
     strategy_tags: Dict[str, Any] = field(default_factory=dict)
     metadata: Dict[str, Any] = field(default_factory=dict)
+    buy_share: float = 0.5
+    effort_res: float = 0.0
+    atr_pct: float = 0.0
+    dyn_atr_min: float = 0.0
+    tick_received_ns: int = 0
+    scoring_emit_ns: int = 0
+    rms_emit_ns: int = 0
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -199,12 +213,15 @@ class OrderRequest:
     track: str
     instrument_token: str
     symbol: str
-    transaction_type: str  # BUY or SELL
+    transaction_type: str  # BUY, SELL, or MODIFY
     order_type: str        # MARKET, LIMIT, SL
     quantity: int
     price: float
     trigger_price: float
     timestamp: float
+    tick_received_ns: int = 0
+    rms_emit_ns: int = 0
+    track_submit_ns: int = 0
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -218,6 +235,9 @@ class OrderResult:
     fill_quantity: int
     fill_timestamp: float
     error_message: str = ""
+    submitted_ns: int = 0
+    broker_rtt_ms: float = 0.0
+    internal_system_ms: float = 0.0
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)

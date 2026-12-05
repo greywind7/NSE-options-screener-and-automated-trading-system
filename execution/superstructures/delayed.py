@@ -94,7 +94,12 @@ class DelayedSuperstructure(BaseSuperstructure):
                 heapq.heappush(self._queue, (release_ts, self._order_counter, req))
 
     def submit_order(self, request: OrderRequest) -> None:
-        """Enqueue order for release after random delay between min_delay_ms and max_delay_ms."""
+        """
+        Enqueue order for release after random delay between min_delay_ms and max_delay_ms.
+        System latency is measured strictly up to enqueueing BEFORE applying _DELAY_RNG wait.
+        """
+        enqueue_ns = time.time_ns()
+        self._record_latency_sample(request, internal_exec_ns=enqueue_ns, broker_rtt_ms=0.0)
         delay_sec = (
             _DELAY_RNG.uniform(self.min_delay_ms, self.max_delay_ms) / 1000.0
             if self.max_delay_ms > self.min_delay_ms
@@ -116,9 +121,43 @@ class DelayedSuperstructure(BaseSuperstructure):
             if not track:
                 continue
 
-            # Query executable quote at release time from QuotesBroker cache;
-            # if no updated quote is available in cache, take up the last cached value from order request
+            # Query executable quote at release time from QuotesBroker cache
             q = self.quotes_client.get_quote(req.instrument_token) if self.quotes_client else None
+
+            if req.transaction_type == "MODIFY":
+                mod_tid = track._pending_modify_orders.get(req.order_id)
+                t_obj = track.active_trades.get(mod_tid) if mod_tid else None
+                if t_obj is None or t_obj.status != "OPEN":
+                    res = OrderResult(
+                        order_id=req.order_id,
+                        status="REJECTED",
+                        fill_price=0.0,
+                        fill_quantity=0,
+                        fill_timestamp=release_ts,
+                        error_message="MODIFY_FAILED_SL_HIT_EARLIER",
+                    )
+                else:
+                    rel_bid = float(q.get("bid", 0.0)) if q else float(t_obj.current_bid or 0.0)
+                    if 0.0 < rel_bid <= float(req.trigger_price):
+                        res = OrderResult(
+                            order_id=req.order_id,
+                            status="REJECTED",
+                            fill_price=0.0,
+                            fill_quantity=0,
+                            fill_timestamp=release_ts,
+                            error_message="MODIFY_FAILED_PRICE_BELOW_SL",
+                        )
+                    else:
+                        res = OrderResult(
+                            order_id=req.order_id,
+                            status="FILLED",
+                            fill_price=float(req.trigger_price),
+                            fill_quantity=req.quantity,
+                            fill_timestamp=release_ts,
+                        )
+                track.on_order_result(res)
+                continue
+
             price_field = "ask" if req.transaction_type == "BUY" else "bid"
 
             if q and float(q.get(price_field, 0.0)) > 0.0:
@@ -171,7 +210,17 @@ class DelayedSuperstructure(BaseSuperstructure):
         ts: float,
         topic_token: str = "",
         symbol: str = "",
+        tick_recv_ns: int = 0,
     ) -> None:
         """Market tick progresses queue and evaluates active trades."""
         self._process_queue(ts)
-        super().on_tick(token=token, ltp=ltp, bid=bid, ask=ask, ts=ts, topic_token=topic_token, symbol=symbol)
+        super().on_tick(
+            token=token,
+            ltp=ltp,
+            bid=bid,
+            ask=ask,
+            ts=ts,
+            topic_token=topic_token,
+            symbol=symbol,
+            tick_recv_ns=tick_recv_ns,
+        )

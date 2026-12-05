@@ -88,7 +88,13 @@ class AlertService:
             if len(target_date) == 8 and target_date.isdigit():
                 canonical_date = f"{target_date[:4]}-{target_date[4:6]}-{target_date[6:8]}"
 
-        raw_candidates = [
+        opp_candidates = [
+            os.path.join(self.logs_dir, "alerts", f"opportunities_{canonical_date}.jsonl"),
+            os.path.join(self.logs_dir, "alerts", f"opportunities_{canonical_date.replace('-', '')}.jsonl"),
+            os.path.join(self.logs_dir, f"opportunities_{canonical_date}.jsonl"),
+            os.path.join(self.logs_dir, f"opportunities_{canonical_date.replace('-', '')}.jsonl"),
+        ]
+        legacy_candidates = [
             os.path.join(self.logs_dir, "alerts", f"alerts_{canonical_date}.jsonl"),
             os.path.join(self.logs_dir, "alerts", f"alerts_{canonical_date.replace('-', '')}.jsonl"),
             os.path.join(self.logs_dir, f"alerts_{canonical_date}.jsonl"),
@@ -96,34 +102,64 @@ class AlertService:
         ]
 
         alerts_list: List[Dict[str, Any]] = []
+        role_order = ("ITM2", "ITM1", "ATM", "OTM1", "OTM2")
 
-        for p in raw_candidates:
-            if os.path.exists(p) and os.path.getsize(p) > 0:
-                try:
-                    with open(p, "r", encoding="utf-8") as f:
-                        for line in f:
-                            line = line.strip()
-                            if not line:
-                                continue
-                            try:
-                                d = json.loads(line)
-                                ts = float(d.get("timestamp") or 0.0)
-                                d["time_str"] = (
-                                    datetime.fromtimestamp(ts, tz=IST).strftime("%H:%M:%S")
-                                    if ts > 0
-                                    else "-"
-                                )
-                                d["trigger_price"] = round(float(d.get("trigger_price", 0.0)), 2)
-                                d["rvol"] = round(float(d.get("rvol", 0.0)), 2)
-                                d["clv"] = round(float(d.get("clv", 0.0)), 2)
-                                d["atr"] = round(float(d.get("atr", 0.0)), 2)
-                                d["date"] = canonical_date
-                                alerts_list.append(d)
-                            except Exception:
-                                pass
-                except Exception:
-                    pass
-                break
+        def _load_jsonl(candidates: List[str], source_label: str) -> bool:
+            for p in candidates:
+                if os.path.exists(p) and os.path.getsize(p) > 0:
+                    try:
+                        with open(p, "r", encoding="utf-8") as f:
+                            for line in f:
+                                line = line.strip()
+                                if not line:
+                                    continue
+                                try:
+                                    d = json.loads(line)
+                                    ts = float(d.get("timestamp") or 0.0)
+                                    d["time_str"] = (
+                                        datetime.fromtimestamp(ts, tz=IST).strftime("%H:%M:%S")
+                                        if ts > 0
+                                        else "-"
+                                    )
+                                    d["trigger_price"] = round(float(d.get("trigger_price", 0.0) or 0.0), 2)
+                                    d["rvol"] = round(float(d.get("rvol", 0.0) or 0.0), 2)
+                                    d["clv"] = round(float(d.get("clv", 0.0) or 0.0), 2)
+                                    d["atr"] = round(float(d.get("atr", 0.0) or 0.0), 2)
+                                    d["date"] = canonical_date
+                                    d["source"] = source_label
+
+                                    strikes_map = d.get("strikes") or {}
+                                    qualifying = []
+                                    if isinstance(strikes_map, dict):
+                                        for role in role_order:
+                                            s_info = strikes_map.get(role)
+                                            if isinstance(s_info, dict) and s_info:
+                                                qualifying.append({
+                                                    "role": role,
+                                                    "token": s_info.get("token", ""),
+                                                    "strike": s_info.get("strike"),
+                                                    "option_type": s_info.get("option_type", ""),
+                                                    "bid": round(float(s_info.get("bid", 0.0) or 0.0), 2),
+                                                    "ask": round(float(s_info.get("ask", 0.0) or 0.0), 2),
+                                                    "spread_pct": round(float(s_info.get("spread_pct", 0.0) or 0.0) * 100.0, 2),
+                                                    "delta": round(float(s_info.get("delta", 0.0) or 0.0), 3),
+                                                    "gamma": round(float(s_info.get("gamma", 0.0) or 0.0), 5),
+                                                    "dyn_atr_min_pct": round(float(s_info.get("dyn_atr_min", 0.0) or 0.0) * 100.0, 3),
+                                                    "atr_pct": round(float(s_info.get("atr_pct", d.get("atr_pct", 0.0)) or 0.0) * 100.0, 3),
+                                                })
+                                    d["qualifying_strikes"] = qualifying
+                                    d["alert_id"] = d.get("opp_id") or d.get("alert_id") or ""
+                                    alerts_list.append(d)
+                                except Exception:
+                                    pass
+                        return len(alerts_list) > 0
+                    except Exception:
+                        pass
+            return False
+
+        # Prefer RMS-qualified opportunities (Engine 4.0); fallback to legacy scoring alerts pre-4.0
+        if not _load_jsonl(opp_candidates, "RMS"):
+            _load_jsonl(legacy_candidates, "SCORING")
 
         # Sort descending by timestamp (newest first)
         alerts_list.sort(key=lambda a: float(a.get("timestamp", 0.0)), reverse=True)

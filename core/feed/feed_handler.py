@@ -1022,6 +1022,7 @@ class FeedHandler:
                 ask_qty=a_qty,
                 exchange_timestamp=float(exchange_ts or time.time()),
                 received_timestamp=float(received_ts or time.time()),
+                recv_ns=time.time_ns(),
                 bids=bids or [],
                 asks=asks or [],
                 oi=float(oi or 0.0),
@@ -1051,6 +1052,7 @@ class FeedHandler:
                 ask_qty=a_qty,
                 exchange_timestamp=float(exchange_ts or time.time()),
                 received_timestamp=float(received_ts or time.time()),
+                recv_ns=time.time_ns(),
             )
             payload = pack_message(event)
             # 2. Equity tick -> publish strictly to Equity socket (CandleManager) under lock

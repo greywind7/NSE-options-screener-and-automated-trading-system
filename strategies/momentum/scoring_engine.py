@@ -83,20 +83,44 @@ class ScoringEngine3:
         min_candle_elapsed_sec: Optional[float] = None,
         flag_pole_buffer_pct: Optional[float] = None,
         pure_3bar_expansion_pct: Optional[float] = None,
+        scoring_mode: Optional[str] = None,
+        scoring_version: Optional[str] = None,
+        pole_unlock_enabled: Optional[bool] = None,
     ):
         from core.config.config_loader import get_config_manager
         cfg = get_config_manager()
         sys_cfg = cfg.system.get("system", {})
         shm_cfg = sys_cfg.get("shm", {})
         inst_paths = cfg.instruments.get("instruments", {}).get("paths", {})
-        scoring_cfg = cfg.get_scoring_config()
+        resolved_ver = scoring_version
+        if resolved_ver is None and scoring_mode == "e10":
+            resolved_ver = "3.1"
+        scoring_cfg = cfg.get_scoring_config(version=resolved_ver)
 
         self.enable_zmq = enable_zmq
         self.persist_alerts = persist_alerts
         self.shm_name = shm_name or shm_cfg.get("shm_name", SHM_NAME)
-        self.min_volume_thrust_mult = float(scoring_cfg.get("min_volume_thrust_mult", 2.0))
-        self.min_clv = float(scoring_cfg.get("min_clv", 0.75))
+        self.scoring_version = str(scoring_cfg.get("scoring_version") or resolved_ver or cfg.get_scoring_version())
+        self.scoring_mode = str(
+            scoring_mode
+            or scoring_cfg.get("scoring_mode")
+            or ("e10" if self.scoring_version.startswith("3") else "effort_res")
+        )
+        is_er = (self.scoring_mode == "effort_res")
+        self.min_volume_thrust_mult = float(scoring_cfg.get("min_volume_thrust_mult", 2.5 if is_er else 2.0))
+        self.min_clv = float(scoring_cfg.get("min_clv", 0.55 if is_er else 0.75))
+        self.min_rov_mult = float(scoring_cfg.get("min_rov_mult", 1.5 if is_er else self.min_volume_thrust_mult))
         self.invalidation_retrace_pct = float(scoring_cfg.get("invalidation_retrace_pct", 0.50))
+        self.flag_min_flow_share = float(scoring_cfg.get("flag_min_flow_share", 0.58))
+        self.flag_min_effort_res = float(scoring_cfg.get("flag_min_effort_res", 1.10))
+        self.pure_min_flow_share = float(scoring_cfg.get("pure_min_flow_share", 0.60))
+        self.pure_min_thrust_mult = float(scoring_cfg.get("pure_min_thrust_mult", 1.50))
+        self.pure_min_effort_res = float(scoring_cfg.get("pure_min_effort_res", 1.25))
+        self.pole_unlock_enabled = bool(
+            scoring_cfg.get("pole_unlock_enabled", False)
+            if pole_unlock_enabled is None
+            else pole_unlock_enabled
+        )
         if min_pole_pct is not None:
             pole_val = min_pole_pct
         else:
@@ -247,17 +271,141 @@ class ScoringEngine3:
         sec_in_min = sec_in_bar % 60
         return int(bar_idx), int(min_offset), int(sec_in_min)
 
-    def _read_candle_seqlock(self, idx: int, bar_idx: int, max_retries: int = 10) -> np.void:
-        """Lock-free atomic seqlock read of active candle."""
+    def _read_candle_seqlock(self, idx: int, bar_idx: int, max_retries: int = 10) -> Tuple[np.void, int]:
+        """Lock-free atomic seqlock read returning (candle, last_update_ns)."""
         for _ in range(max_retries):
             seq1 = int(self.headers[idx]["sequence_id"])
             if seq1 & 1:
                 continue
             candle = self.candles[idx, bar_idx].copy()
+            update_ns = int(self.headers[idx]["last_update_ns"])
             seq2 = int(self.headers[idx]["sequence_id"])
             if seq1 == seq2:
-                return candle
-        return self.candles[idx, bar_idx].copy()
+                return candle, update_ns
+        return self.candles[idx, bar_idx].copy(), int(self.headers[idx]["last_update_ns"])
+
+    def _evaluate_money_flow_and_er(
+        self, c: np.void, direction: str, rvol: float, atr: float, is_flag: bool
+    ) -> Tuple[float, float, float]:
+        """Return (buy_share, flow_share, effort_res) for the candidate bar."""
+        raw_bs = float(c["buy_share"]) if "buy_share" in c.dtype.names else 0.5
+        buy_share = max(0.0, min(1.0, raw_bs))
+        flow_share = buy_share if direction == "BULL" else (1.0 - buy_share)
+        body_atr = abs(float(c["close"]) - float(c["open"])) / max(0.01, float(atr))
+        floor_body = max(0.15, body_atr) if is_flag else max(0.0, body_atr)
+        effort_res = flow_share * float(rvol) * floor_body
+        return buy_share, flow_share, effort_res
+
+    def _confirm_flag_bar(
+        self,
+        symbol: str,
+        direction: str,
+        c: np.void,
+        rvol: float,
+        atr: float,
+        clv: float,
+        curr_rov: float,
+        avg_contr_rov: float,
+        flag_high: float,
+        flag_low: float,
+        pole_high: float,
+        pole_low: float,
+        now_ts: float,
+    ) -> Optional[SetupAlert]:
+        """Shared Flag confirmation across 3.1 (e10) and 4.0 (effort_res)."""
+        buy_share, flow_share, effort_res = self._evaluate_money_flow_and_er(c, direction, rvol, atr, is_flag=True)
+        if self.scoring_mode == "effort_res":
+            ok = (
+                curr_rov >= self.min_rov_mult * avg_contr_rov
+                and clv >= self.min_clv
+                and flow_share >= self.flag_min_flow_share
+                and effort_res >= self.flag_min_effort_res
+            )
+        else:
+            ok = (
+                curr_rov >= self.min_volume_thrust_mult * avg_contr_rov
+                and clv >= self.min_clv
+            )
+        if not ok:
+            return None
+        archetype = "FLAG_BULL_BREAKOUT" if direction == "BULL" else "FLAG_BEAR_BREAKDOWN"
+        return SetupAlert(
+            alert_id=f"ALT_{symbol}_{int(now_ts*1000)}",
+            symbol=symbol,
+            direction=direction,
+            archetype=archetype,
+            trigger_price=float(c["close"]),
+            rvol=rvol,
+            clv=clv,
+            atr=atr,
+            flag_high=flag_high,
+            flag_low=flag_low,
+            timestamp=now_ts,
+            pole_high=pole_high,
+            pole_low=pole_low,
+            strategy_id="momentum",
+            strategy_tags={"scoring_version": self.scoring_version, "scoring_mode": self.scoring_mode},
+            buy_share=buy_share,
+            effort_res=effort_res,
+            scoring_emit_ns=time.time_ns(),
+        )
+
+    def _confirm_pure_bar(
+        self,
+        symbol: str,
+        direction: str,
+        c: np.void,
+        rvol: float,
+        atr: float,
+        clv: float,
+        curr_dir_thrust: float,
+        baseline_thrust: float,
+        curr_rov: float,
+        avg_rov: float,
+        combined_high: float,
+        combined_low: float,
+        now_ts: float,
+    ) -> Optional[SetupAlert]:
+        """Shared Pure 3-bar confirmation across 3.1 (e10) and 4.0 (effort_res)."""
+        buy_share, flow_share, effort_res = self._evaluate_money_flow_and_er(c, direction, rvol, atr, is_flag=False)
+        thrust_mult = curr_dir_thrust / max(0.01, baseline_thrust)
+        if self.scoring_mode == "effort_res":
+            ok = (
+                thrust_mult >= self.pure_min_thrust_mult
+                and curr_rov >= self.min_rov_mult * avg_rov
+                and clv >= self.min_clv
+                and flow_share >= self.pure_min_flow_share
+                and effort_res >= self.pure_min_effort_res
+            )
+        else:
+            ok = (
+                curr_dir_thrust >= self.min_volume_thrust_mult * baseline_thrust
+                and curr_rov >= self.min_volume_thrust_mult * avg_rov
+                and clv >= self.min_clv
+            )
+        if not ok:
+            return None
+        archetype = "PURE_BULL_BREAKOUT" if direction == "BULL" else "PURE_BEAR_BREAKDOWN"
+        return SetupAlert(
+            alert_id=f"ALT_{symbol}_{int(now_ts*1000)}",
+            symbol=symbol,
+            direction=direction,
+            archetype=archetype,
+            trigger_price=float(c["close"]),
+            rvol=rvol,
+            clv=clv,
+            atr=atr,
+            flag_high=combined_high,
+            flag_low=combined_low,
+            timestamp=now_ts,
+            pole_high=combined_high,
+            pole_low=combined_low,
+            strategy_id="momentum",
+            strategy_tags={"scoring_version": self.scoring_version, "scoring_mode": self.scoring_mode},
+            buy_share=buy_share,
+            effort_res=effort_res,
+            scoring_emit_ns=time.time_ns(),
+        )
 
     def _has_recent_pole(self, sym_idx: int, bar_idx: int, n: int = 5) -> bool:
         """
@@ -453,27 +601,24 @@ class ScoringEngine3:
                         curr_rov = float(c["volume"]) / curr_elapsed
                         clv = float(c["close"] - c["low"]) / max(0.01, float(c["high"] - c["low"]))
 
-                        if (
-                            float(c["close"]) >= req_trig
-                            and curr_rov >= self.min_volume_thrust_mult * avg_contr_rov
-                            and clv >= self.min_clv
-                        ):
-                            return SetupAlert(
-                                alert_id=f"ALT_{symbol}_{int(now_ts*1000)}",
+                        if float(c["close"]) >= req_trig:
+                            alert = self._confirm_flag_bar(
                                 symbol=symbol,
                                 direction="BULL",
-                                archetype="FLAG_BULL_BREAKOUT",
-                                trigger_price=float(c["close"]),
+                                c=c,
                                 rvol=rvol,
-                                clv=clv,
                                 atr=atr,
+                                clv=clv,
+                                curr_rov=curr_rov,
+                                avg_contr_rov=avg_contr_rov,
                                 flag_high=pole_high,
                                 flag_low=contr_low,
-                                timestamp=now_ts,
                                 pole_high=pole_high,
                                 pole_low=pole_low,
-                                strategy_id="momentum",
+                                now_ts=now_ts,
                             )
+                            if alert:
+                                return alert
 
                 # --- Bear Flag ---
                 if cur_direction == "BEAR":
@@ -497,27 +642,24 @@ class ScoringEngine3:
                         curr_rov = float(c["volume"]) / curr_elapsed
                         clv_bear = float(c["high"] - c["close"]) / max(0.01, float(c["high"] - c["low"]))
 
-                        if (
-                            float(c["close"]) <= req_trig
-                            and curr_rov >= self.min_volume_thrust_mult * avg_contr_rov
-                            and clv_bear >= self.min_clv
-                        ):
-                            return SetupAlert(
-                                alert_id=f"ALT_{symbol}_{int(now_ts*1000)}",
+                        if float(c["close"]) <= req_trig:
+                            alert = self._confirm_flag_bar(
                                 symbol=symbol,
                                 direction="BEAR",
-                                archetype="FLAG_BEAR_BREAKDOWN",
-                                trigger_price=float(c["close"]),
+                                c=c,
                                 rvol=rvol,
-                                clv=clv_bear,
                                 atr=atr,
+                                clv=clv_bear,
+                                curr_rov=curr_rov,
+                                avg_contr_rov=avg_contr_rov,
                                 flag_high=contr_high,
                                 flag_low=pole_low,
-                                timestamp=now_ts,
                                 pole_high=pole_high,
                                 pole_low=pole_low,
-                                strategy_id="momentum",
+                                now_ts=now_ts,
                             )
+                            if alert:
+                                return alert
 
         return None
 
@@ -526,14 +668,14 @@ class ScoringEngine3:
     ) -> Optional[SetupAlert]:
         """
         Archetype 2: Pure 3-Candle Impulse Breakout / Breakdown.
-        Enforces 2.0x Baseline Thrust, structural multi-bar break, and CLV >= 0.75.
-        Guarded against taking breakouts within 5 candles of a pole to prevent contraction traps.
+        Guarded against entering within 5 bars of a pole unless pole_unlock_enabled is set.
         """
         if bar_idx < 3:
             return None
 
-        # Guard: If a pole was detected within the last 5 candles, do not check for breakout lest we get caught in a contraction
-        if self._has_recent_pole(idx, bar_idx, 5) or self.meta[symbol].has_pole_in_last_n_bars(5, bar_idx):
+        if not self.pole_unlock_enabled and (
+            self._has_recent_pole(idx, bar_idx, 5) or self.meta[symbol].has_pole_in_last_n_bars(5, bar_idx)
+        ):
             return None
 
         prev = self.candles[idx, (bar_idx - 3) : bar_idx]
@@ -555,62 +697,50 @@ class ScoringEngine3:
             combined_low > 0.0 and ((float(c["close"]) - combined_low) / combined_low) >= self.pure_3bar_expansion_pct
         )
 
-        if (
-            float(c["close"]) > combined_high
-            and bull_exp_ok
-            and curr_thrust >= self.min_volume_thrust_mult * baseline_thrust
-            and curr_rov >= self.min_volume_thrust_mult * avg_rov
-            and clv >= self.min_clv
-        ):
-            return SetupAlert(
-                alert_id=f"ALT_{symbol}_{int(now_ts*1000)}",
+        if float(c["close"]) > combined_high and bull_exp_ok:
+            alert = self._confirm_pure_bar(
                 symbol=symbol,
                 direction="BULL",
-                archetype="PURE_BULL_BREAKOUT",
-                trigger_price=float(c["close"]),
+                c=c,
                 rvol=rvol,
-                clv=clv,
                 atr=atr,
-                flag_high=combined_high,
-                flag_low=combined_low,
-                timestamp=now_ts,
-                pole_high=combined_high,
-                pole_low=combined_low,
-                strategy_id="momentum",
+                clv=clv,
+                curr_dir_thrust=curr_thrust,
+                baseline_thrust=baseline_thrust,
+                curr_rov=curr_rov,
+                avg_rov=avg_rov,
+                combined_high=combined_high,
+                combined_low=combined_low,
+                now_ts=now_ts,
             )
+            if alert:
+                return alert
 
         # Bear Impulse
-        avg_bear_thrust = avg_thrust
-        baseline_bear_thrust = baseline_thrust
         curr_bear_thrust = float(c["open"] - c["close"])
         clv_bear = float(c["high"] - c["close"]) / max(0.01, float(c["high"] - c["low"]))
         bear_exp_ok = self.pure_3bar_expansion_pct <= 0.0 or (
             combined_high > 0.0 and ((combined_high - float(c["close"])) / combined_high) >= self.pure_3bar_expansion_pct
         )
 
-        if (
-            float(c["close"]) < combined_low
-            and bear_exp_ok
-            and curr_bear_thrust >= self.min_volume_thrust_mult * baseline_bear_thrust
-            and curr_rov >= self.min_volume_thrust_mult * avg_rov
-            and clv_bear >= self.min_clv
-        ):
-            return SetupAlert(
-                alert_id=f"ALT_{symbol}_{int(now_ts*1000)}",
+        if float(c["close"]) < combined_low and bear_exp_ok:
+            alert = self._confirm_pure_bar(
                 symbol=symbol,
                 direction="BEAR",
-                archetype="PURE_BEAR_BREAKDOWN",
-                trigger_price=float(c["close"]),
+                c=c,
                 rvol=rvol,
-                clv=clv_bear,
                 atr=atr,
-                flag_high=combined_high,
-                flag_low=combined_low,
-                timestamp=now_ts,
-                pole_high=combined_high,
-                pole_low=combined_low,
-                strategy_id="momentum",
+                clv=clv_bear,
+                curr_dir_thrust=curr_bear_thrust,
+                baseline_thrust=baseline_thrust,
+                curr_rov=curr_rov,
+                avg_rov=avg_rov,
+                combined_high=combined_high,
+                combined_low=combined_low,
+                now_ts=now_ts,
             )
+            if alert:
+                return alert
 
         return None
 
@@ -635,7 +765,11 @@ class ScoringEngine3:
             if m.status is not None and m.status_bar_idx == bar_idx:
                 continue
 
-            candle = self._read_candle_seqlock(idx, bar_idx) if self.enable_zmq else self.candles[idx, bar_idx]
+            if self.enable_zmq:
+                candle, tick_ns = self._read_candle_seqlock(idx, bar_idx)
+            else:
+                candle = self.candles[idx, bar_idx]
+                tick_ns = int(self.headers[idx]["last_update_ns"])
 
             # Gate 1: No activity on this bar yet
             c_ts = float(candle["timestamp"])
@@ -656,9 +790,11 @@ class ScoringEngine3:
             raw_atr = float(candle["atr"])
             atr = raw_atr if raw_atr > 0.0 else max(1.0, float(candle["high"] - candle["low"]))
 
-            # Archetype 1: Bull / Bear Flag Breakout
+            # Archetype 1: Bull / Bear Flag Breakout (no equity ATR cutoff; atr passed to RMS)
             flag_alert = self._check_flag_breakout(symbol, idx, bar_idx, candle, rvol, atr, now_ts)
             if flag_alert:
+                flag_alert.tick_received_ns = tick_ns
+                flag_alert.scoring_emit_ns = time.time_ns()
                 actionable.append(flag_alert)
                 m.status = flag_alert.archetype
                 m.status_bar_idx = bar_idx
@@ -667,17 +803,18 @@ class ScoringEngine3:
                 continue
 
             # Archetype 2: Pure 3-Candle Impulse Breakout
-            # Guard against entering pure breakouts if recent breakout occurred or within 5 bars of a pole
-            if (
-                m.has_breakout_in_last_n_bars(3, bar_idx)
-                or m.has_pole_in_last_n_bars(5, bar_idx)
-                or self._has_recent_pole(idx, bar_idx, 5)
-            ):
+            recent_pole_blocked = (
+                not self.pole_unlock_enabled
+                and (m.has_pole_in_last_n_bars(5, bar_idx) or self._has_recent_pole(idx, bar_idx, 5))
+            )
+            if m.has_breakout_in_last_n_bars(3, bar_idx) or recent_pole_blocked:
                 m.last_evaluated_ts = c_ts
                 continue
 
             pure_alert = self._check_pure_breakout(symbol, idx, bar_idx, candle, rvol, atr, now_ts)
             if pure_alert:
+                pure_alert.tick_received_ns = tick_ns
+                pure_alert.scoring_emit_ns = time.time_ns()
                 actionable.append(pure_alert)
                 m.status = pure_alert.archetype
                 m.status_bar_idx = bar_idx
@@ -739,6 +876,9 @@ def main():
     signal.signal(signal.SIGTERM, sig_handler)
 
     engine.run_spin_loop()
+
+
+ScoringEngine4 = ScoringEngine3
 
 
 if __name__ == "__main__":

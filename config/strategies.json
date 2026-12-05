@@ -4,8 +4,9 @@
       "momentum"
     ],
     "momentum": {
-      "name": "Alpha Momentum Strategy 3.0",
+      "name": "Alpha Momentum Strategy 4.0",
       "package": "strategies.momentum",
+      "scoring_version": "4.0",
       "direction": "both",
       "entry_freeze_time": "15:00",
       "eod_squareoff_time": "15:15",
@@ -51,8 +52,31 @@
           ]
         }
       },
-      "scoring_engine_3_0": {
+      "scoring_engine_4_0": {
         "enabled": true,
+        "scoring_mode": "effort_res",
+        "min_volume_thrust_mult": 2.5,
+        "min_clv": 0.55,
+        "min_rov_mult": 1.5,
+        "pure_3bar_expansion_pct": 0.0040,
+        "invalidation_retrace_pct": 0.50,
+        "min_pole_pct": 0.005,
+        "max_consolidation_candles": 5,
+        "quarantine_cooldown_sec": 5.0,
+        "min_candle_elapsed_sec": 15.0,
+        "flag_pole_buffer_pct": 0.25,
+        "flag_min_flow_share": 0.58,
+        "flag_min_effort_res": 1.10,
+        "pure_min_flow_share": 0.60,
+        "pure_min_thrust_mult": 1.50,
+        "pure_min_effort_res": 1.25,
+        "pole_unlock_enabled": false,
+        "max_alerts_per_symbol_per_day": 3,
+        "priority_sort": "rvol_descending"
+      },
+      "scoring_engine_3_0": {
+        "enabled": false,
+        "scoring_mode": "e10",
         "min_volume_thrust_mult": 2.0,
         "min_clv": 0.75,
         "invalidation_retrace_pct": 0.50,
@@ -87,7 +111,16 @@
         "max_capital_allocation_pct": 0.50,
         "max_spread_pct": 0.03,
         "atr_spread_gate_enabled": true,
-        "atr_spread_gate_mult": 2.0
+        "atr_spread_gate_mult": 2.0,
+        "dynamic_atr_gate": {
+          "enabled": true,
+          "mode": "DYN_ATR_TIGHT",
+          "h_margin": 0.020,
+          "m_mult": 1.00,
+          "hold_sec": 600.0,
+          "atr_min_floor": 0.0010,
+          "atr_min_cap": 0.0045
+        }
       }
     }
   }

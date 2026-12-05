@@ -20,6 +20,11 @@ from core.common.ipc_schemas import ActionableOpportunity, OrderRequest, OrderRe
 from core.common.symbol_utils import is_option_contract, normalize_instrument_token
 
 
+def _safe_time_ns() -> int:
+    fn = getattr(time, "time_ns", None)
+    return int(fn()) if fn is not None else 0
+
+
 def compute_convexity_scale(
     spot: float,
     ask: float,
@@ -166,6 +171,9 @@ class BaseTrack(ABC):
         self.active_trades: Dict[str, TradeState] = {}
         self.closed_trades: List[TradeState] = []
         self._pending_orders: Dict[str, str] = {}  # order_id -> trade_id
+        self._pending_modify_orders: Dict[str, str] = {}  # modify order_id -> trade_id
+        self._all_trades_by_id: Dict[str, TradeState] = {}  # keeps lookup for closed trades on late MODIFY results
+        self._modify_seq: int = 0
 
     @property
     def available_capital(self) -> float:
@@ -384,6 +392,7 @@ class BaseTrack(ABC):
 
         self.commit_capital(required_capital)
         self.active_trades[trade_id] = trade
+        self._all_trades_by_id[trade_id] = trade
         self._pending_orders[order_id] = trade_id
 
         # Subscribe to QuotesBroker for live depth streaming (both option contract and underlying equity)
@@ -404,10 +413,60 @@ class BaseTrack(ABC):
             price=entry_ask,
             trigger_price=0.0,
             timestamp=now_ts,
+            tick_received_ns=int(getattr(opp, "tick_received_ns", 0) or 0),
+            rms_emit_ns=int(getattr(opp, "rms_emit_ns", 0) or 0),
+            track_submit_ns=_safe_time_ns(),
         )
         self.context.submit_order(req)
         self.context.record_trade_event("TRADE_ENTRY_SUBMITTED", trade.to_dict())
         return trade
+
+    def _maybe_submit_sl_modify(
+        self, trade: TradeState, confirmed_sl: float, desired_sl: float, bid: float, ts: float, tick_recv_ns: int = 0
+    ) -> None:
+        """
+        For delayed and live modes, enqueue a formal SL MODIFY order instead of mutating
+        trade.stop_loss synchronously so journaled broker delays decide whether MODIFY succeeds
+        before old SL hits.
+        """
+        pending_target = float(getattr(trade, "pending_modify_sl", 0.0) or 0.0)
+        if desired_sl <= max(confirmed_sl, pending_target) + 1e-4:
+            return
+        self._modify_seq += 1
+        mod_order_id = f"MOD_{trade.trade_id}_{self._modify_seq}"
+        trade.pending_modify_sl = desired_sl
+        trade.pending_modify_order_id = mod_order_id
+        self._pending_modify_orders[mod_order_id] = trade.trade_id
+        req = OrderRequest(
+            order_id=mod_order_id,
+            mode=self.context.mode,
+            track=trade.track,
+            instrument_token=trade.token,
+            symbol=trade.symbol,
+            transaction_type="MODIFY",
+            order_type="SL",
+            quantity=trade.quantity,
+            price=confirmed_sl,
+            trigger_price=desired_sl,
+            timestamp=ts,
+            tick_received_ns=int(tick_recv_ns or 0),
+            track_submit_ns=_safe_time_ns(),
+        )
+        self.context.submit_order(req)
+        self.context.record_trade_event(
+            "TRADE_MODIFY_SUBMITTED",
+            {
+                "trade_id": trade.trade_id,
+                "track": trade.track,
+                "symbol": trade.symbol,
+                "token": trade.token,
+                "order_id": mod_order_id,
+                "previous_sl": round(confirmed_sl, 4),
+                "requested_sl": round(desired_sl, 4),
+                "bid_at_submit": bid,
+                "timestamp": ts,
+            },
+        )
 
     def on_tick(
         self,
@@ -418,6 +477,7 @@ class BaseTrack(ABC):
         ts: float,
         topic_token: str = "",
         symbol: str = "",
+        tick_recv_ns: int = 0,
     ) -> None:
         """Process streaming market depth tick for active trades."""
         norm_token = normalize_instrument_token(token)
@@ -490,16 +550,21 @@ class BaseTrack(ABC):
             # Evaluate track-specific exit rules
             reason = self.evaluate_exit_rules(trade, ltp, bid, ask, ts)
             if reason:
-                self.exit_trade(trade, exit_price=bid, reason=reason, ts=ts)
+                self.exit_trade(trade, exit_price=bid, reason=reason, ts=ts, tick_recv_ns=tick_recv_ns)
                 continue
 
-            # Track upward SL ratchet movement & enforce stale-ratchet timer (e.g. 600s since last ratchet)
-            if trade.stop_loss > prev_sl + 1e-6 or int(trade.ratchet_level) > prev_ratchet_lvl:
+            desired_sl = float(trade.stop_loss)
+            if self.context.mode in ("paper_delayed", "live") and desired_sl > prev_sl + 1e-6:
+                # Keep confirmed stop_loss unchanged while MODIFY is queued/in-flight
+                trade.stop_loss = prev_sl
+                self._maybe_submit_sl_modify(trade, prev_sl, desired_sl, bid, ts, tick_recv_ns=tick_recv_ns)
+            elif desired_sl > prev_sl + 1e-6 or int(trade.ratchet_level) > prev_ratchet_lvl:
                 trade.metadata["last_ratchet_ts"] = ts
+
             if self.ratchet_stale_timeout_sec > 0.0:
                 last_r_ts = float(trade.metadata.get("last_ratchet_ts") or trade.entry_time or 0.0)
                 if last_r_ts > 0.0 and (ts - last_r_ts) >= self.ratchet_stale_timeout_sec:
-                    self.exit_trade(trade, exit_price=bid, reason="RATCHET_STALE_TIMEOUT", ts=ts)
+                    self.exit_trade(trade, exit_price=bid, reason="RATCHET_STALE_TIMEOUT", ts=ts, tick_recv_ns=tick_recv_ns)
 
     def on_heartbeat(self, ts: float) -> None:
         """Periodic heartbeat evaluation for active open trades (stagnation timeout, EOD square-off)."""
@@ -543,7 +608,7 @@ class BaseTrack(ABC):
                 if last_r_ts > 0.0 and (ts - last_r_ts) >= self.ratchet_stale_timeout_sec:
                     self.exit_trade(trade, exit_price=bid, reason="RATCHET_STALE_TIMEOUT", ts=ts)
 
-    def exit_trade(self, trade: TradeState, exit_price: float, reason: str, ts: float) -> None:
+    def exit_trade(self, trade: TradeState, exit_price: float, reason: str, ts: float, tick_recv_ns: int = 0) -> None:
         """Initiate trade exit."""
         trade.status = "CLOSED"
         trade.exit_price = exit_price
@@ -574,6 +639,8 @@ class BaseTrack(ABC):
             price=exit_price,
             trigger_price=0.0,
             timestamp=ts,
+            tick_received_ns=int(tick_recv_ns or 0),
+            track_submit_ns=_safe_time_ns(),
         )
         self.context.submit_order(req)
         self.context.record_trade_event("TRADE_EXIT", trade.to_dict())
@@ -604,6 +671,7 @@ class BaseTrack(ABC):
 
     def add_recovered_trade(self, trade: TradeState, is_filled: bool = True) -> None:
         """Restore a persisted trade from journal recovery (--continue) with capital & pending state."""
+        self._all_trades_by_id[trade.trade_id] = trade
         if trade.status == "OPEN":
             self.active_trades[trade.trade_id] = trade
             committed = float(trade.entry_ask or trade.entry_price or 0.0) * int(trade.quantity or 0)
@@ -620,7 +688,60 @@ class BaseTrack(ABC):
                 self.realized_pnl += pnl
 
     def on_order_result(self, result: OrderResult) -> None:
-        """Handle order execution confirmation."""
+        """Handle order execution confirmation for BUY and SL MODIFY requests."""
+        mod_trade_id = self._pending_modify_orders.pop(result.order_id, None)
+        if mod_trade_id is not None:
+            trade = self.active_trades.get(mod_trade_id) or self._all_trades_by_id.get(mod_trade_id)
+            if trade is None or trade.status != "OPEN":
+                self.context.record_trade_event(
+                    "TRADE_MODIFY_FAILED",
+                    {
+                        "trade_id": mod_trade_id,
+                        "track": self.track_name,
+                        "symbol": trade.symbol if trade else "",
+                        "order_id": result.order_id,
+                        "reason": "MODIFY_FAILED_SL_HIT_EARLIER",
+                        "exit_reason": getattr(trade, "exit_reason", "") if trade else "",
+                        "timestamp": result.fill_timestamp,
+                    },
+                )
+                return
+            if trade.pending_modify_order_id == result.order_id:
+                trade.pending_modify_order_id = None
+                trade.pending_modify_sl = 0.0
+            if result.status == "FILLED":
+                new_sl = float(result.fill_price)
+                if new_sl > float(trade.stop_loss):
+                    trade.stop_loss = new_sl
+                trade.metadata["last_ratchet_ts"] = float(result.fill_timestamp)
+                self.context.record_trade_event(
+                    "TRADE_MODIFY_FILLED",
+                    {
+                        "trade_id": trade.trade_id,
+                        "track": trade.track,
+                        "symbol": trade.symbol,
+                        "token": trade.token,
+                        "order_id": result.order_id,
+                        "new_sl": round(new_sl, 4),
+                        "timestamp": result.fill_timestamp,
+                    },
+                )
+            else:
+                self.context.record_trade_event(
+                    "TRADE_MODIFY_FAILED",
+                    {
+                        "trade_id": trade.trade_id,
+                        "track": trade.track,
+                        "symbol": trade.symbol,
+                        "token": trade.token,
+                        "order_id": result.order_id,
+                        "reason": result.error_message or "MODIFY_REJECTED",
+                        "current_sl": float(trade.stop_loss),
+                        "timestamp": result.fill_timestamp,
+                    },
+                )
+            return
+
         trade_id = self._pending_orders.pop(result.order_id, None)
         if trade_id and trade_id in self.active_trades:
             trade = self.active_trades[trade_id]

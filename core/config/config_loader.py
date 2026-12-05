@@ -113,10 +113,60 @@ class ConfigManager:
         tracks = momentum_cfg.get("tracks", {})
         return tracks.get(track_name, {})
 
-    def get_scoring_config(self) -> Dict[str, Any]:
-        """Retrieve Scoring Engine 3.0 configuration parameters."""
+    def get_scoring_version(self) -> str:
+        """Return configured active scoring engine version ('4.0' or '3.1')."""
         momentum_cfg = self._strategy_cfg.get("strategies", {}).get("momentum", {})
+        if "scoring_version" in momentum_cfg:
+            return str(momentum_cfg["scoring_version"])
+        return "4.0" if momentum_cfg.get("scoring_engine_4_0") else "3.1"
+
+    def get_scoring_4_0_config(self) -> Dict[str, Any]:
+        """Retrieve Scoring Engine 4.0 configuration parameters."""
+        momentum_cfg = self._strategy_cfg.get("strategies", {}).get("momentum", {})
+        return momentum_cfg.get("scoring_engine_4_0", {})
+
+    def get_scoring_config(self, version: Optional[str] = None) -> Dict[str, Any]:
+        """
+        Retrieve active Scoring Engine configuration parameters.
+
+        Supports explicit version selection ('4.0' vs '3.0'/'3.1') while defaulting
+        to scoring_version in config/strategies.json (with fallback to scoring_engine_3_0
+        for legacy partial configs).
+        """
+        momentum_cfg = self._strategy_cfg.get("strategies", {}).get("momentum", {})
+        ver = str(version) if version is not None else self.get_scoring_version()
+        if ver.startswith("3"):
+            return momentum_cfg.get("scoring_engine_3_0", {})
+        cfg_4 = momentum_cfg.get("scoring_engine_4_0")
+        if cfg_4:
+            return cfg_4
         return momentum_cfg.get("scoring_engine_3_0", {})
+
+    def validate(self) -> None:
+        """
+        Validate critical configuration invariants on startup (S1-03).
+        Raises ValueError on malformed or unsafe production configuration values.
+        """
+        errors = []
+        momentum_cfg = self._strategy_cfg.get("strategies", {}).get("momentum", {})
+        if momentum_cfg:
+            risk_cfg = momentum_cfg.get("risk", {})
+            if float(risk_cfg.get("max_concurrent_positions", 1)) <= 0:
+                errors.append("risk.max_concurrent_positions must be > 0")
+            if float(risk_cfg.get("max_spread_pct", 0.03)) <= 0:
+                errors.append("risk.max_spread_pct must be > 0")
+            if float(risk_cfg.get("daily_loss_limit_inr", 10000.0)) <= 0:
+                errors.append("risk.daily_loss_limit_inr must be > 0")
+
+            sc = self.get_scoring_config()
+            if sc:
+                if float(sc.get("min_volume_thrust_mult", 1.0)) <= 0:
+                    errors.append("scoring.min_volume_thrust_mult must be > 0")
+                if not (0.0 <= float(sc.get("min_clv", 0.55)) <= 1.0):
+                    errors.append("scoring.min_clv must be within [0, 1]")
+
+        if errors:
+            raise ValueError("Configuration validation failed: " + "; ".join(errors))
 
     def get_risk_config(self) -> Dict[str, Any]:
         """Retrieve universal RMS and risk configuration parameters."""

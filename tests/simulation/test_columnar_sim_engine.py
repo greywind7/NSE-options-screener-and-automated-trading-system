@@ -465,11 +465,17 @@ class TestColumnarSimEngine(unittest.TestCase):
         self.assertEqual(closed[0].exit_reason, "SL_HIT")
 
     def test_e10_sim_engine_defaults_and_atr_spread_gate(self):
-        """Verify ColumnarSimEngine reads E10_W3_CAP3 defaults from strategies.json and enforces ATR/Spread gate."""
+        """Verify ColumnarSimEngine reads E10_W3_CAP3 defaults when 3.1 selected and 4.0 defaults by default."""
+        sim_v4 = ColumnarSimEngine(data_path=self.parquet_path, modes=["paper"], tracks=["fast_momentum_ATM"])
+        self.assertAlmostEqual(sim_v4.pure_3bar_expansion_pct, 0.0040, places=6)
+        self.assertTrue(sim_v4.dynamic_atr_enabled)
+
         sim = ColumnarSimEngine(
             data_path=self.parquet_path,
             modes=["paper"],
             tracks=["fast_momentum_ATM"],
+            scoring_version="3.1",
+            scoring_mode="e10",
         )
         self.assertEqual(sim.min_candle_elapsed_sec, 15.0)
         self.assertAlmostEqual(sim.flag_pole_buffer_pct, 0.25, places=6)

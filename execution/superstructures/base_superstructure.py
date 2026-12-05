@@ -62,9 +62,25 @@ class BaseSuperstructure(ExecutionContext, ABC):
 
         self._mode = mode
         self.track_names = track_names or get_enabled_track_names(strategy_cfg=self.strategy_cfg)
-        self.rms_ipc = rms_ipc or ipc.get("rms_strike_ipc", DEFAULT_RMS_SUB_IPC)
-        self.quotes_stream_ipc = quotes_stream_ipc or feed_ipc or ipc.get("quotes_stream_ipc", DEFAULT_QUOTES_STREAM_IPC)
-        self.quotes_router_ipc = quotes_router_ipc or ipc.get("quotes_router_ipc", DEFAULT_QUOTES_ROUTER_IPC)
+        _test_mode = os.environ.get("TRADING_TEST_MODE") == "1"
+        _pid_suffix = f"_test_{os.getpid()}"
+
+        def _maybe_isolate(ep: str, explicit: bool) -> str:
+            if _test_mode and not explicit and ep.startswith("ipc://"):
+                if ep.endswith(".ipc"):
+                    return f"{ep[:-4]}{_pid_suffix}.ipc"
+                return f"{ep}{_pid_suffix}"
+            return ep
+
+        self.rms_ipc = _maybe_isolate(rms_ipc or ipc.get("rms_strike_ipc", DEFAULT_RMS_SUB_IPC), bool(rms_ipc))
+        self.quotes_stream_ipc = _maybe_isolate(
+            quotes_stream_ipc or feed_ipc or ipc.get("quotes_stream_ipc", DEFAULT_QUOTES_STREAM_IPC),
+            bool(quotes_stream_ipc or feed_ipc),
+        )
+        self.quotes_router_ipc = _maybe_isolate(
+            quotes_router_ipc or ipc.get("quotes_router_ipc", DEFAULT_QUOTES_ROUTER_IPC),
+            bool(quotes_router_ipc),
+        )
         self.recordings_dir = recordings_dir or rec_cfg.get("output_dir", "recordings")
         self.continue_state = continue_state
         self.running = False
@@ -471,6 +487,32 @@ class BaseSuperstructure(ExecutionContext, ABC):
             f.write(json.dumps(record) + "\n")
             f.flush()
 
+    def _record_latency_sample(
+        self,
+        request: OrderRequest,
+        internal_exec_ns: int,
+        broker_rtt_ms: float = 0.0,
+    ) -> None:
+        """Record live execution latency from tick receipt to internal queue/broker dispatch."""
+        if int(getattr(request, "tick_received_ns", 0) or 0) <= 0:
+            return
+        internal_ms = max(0.0, (int(internal_exec_ns) - int(request.tick_received_ns)) / 1_000_000.0)
+        b_rtt = max(0.0, float(broker_rtt_ms or 0.0))
+        self.record_trade_event(
+            "SYSTEM_LATENCY",
+            {
+                "trade_id": request.order_id,
+                "order_id": request.order_id,
+                "track": request.track,
+                "symbol": request.symbol,
+                "transaction_type": request.transaction_type,
+                "internal_system_ms": round(internal_ms, 3),
+                "broker_rtt_ms": round(b_rtt, 3),
+                "total_latency_ms": round(internal_ms + b_rtt, 3),
+                "timestamp": time.time(),
+            },
+        )
+
     def _init_tracks(self) -> None:
         """Factory import and instantiation of requested tracks."""
         from common.tracks.factory import create_tracks
@@ -498,14 +540,27 @@ class BaseSuperstructure(ExecutionContext, ABC):
         ts: float,
         topic_token: str = "",
         symbol: str = "",
+        tick_recv_ns: int = 0,
     ) -> None:
         """Route market tick to all active tracks."""
         for track in self.tracks.values():
             if hasattr(track, "on_tick"):
                 try:
-                    track.on_tick(token=token, ltp=ltp, bid=bid, ask=ask, ts=ts, topic_token=topic_token, symbol=symbol)
+                    track.on_tick(
+                        token=token,
+                        ltp=ltp,
+                        bid=bid,
+                        ask=ask,
+                        ts=ts,
+                        topic_token=topic_token,
+                        symbol=symbol,
+                        tick_recv_ns=tick_recv_ns,
+                    )
                 except TypeError:
-                    track.on_tick(token=token, ltp=ltp, bid=bid, ask=ask, ts=ts)
+                    try:
+                        track.on_tick(token=token, ltp=ltp, bid=bid, ask=ask, ts=ts, topic_token=topic_token, symbol=symbol)
+                    except TypeError:
+                        track.on_tick(token=token, ltp=ltp, bid=bid, ask=ask, ts=ts)
 
     def on_heartbeat(self, ts: float) -> None:
         """Hook for timer/delayed queue progression and periodic track state checks."""
@@ -583,7 +638,17 @@ class BaseSuperstructure(ExecutionContext, ABC):
                         bid = float(data["bid"]) if data.get("bid") is not None else 0.0
                         ask = float(data["ask"]) if data.get("ask") is not None else 0.0
                         ts = float(data.get("timestamp") or time.time())
-                        self.on_tick(token=token, ltp=ltp, bid=bid, ask=ask, ts=ts, topic_token=topic_token, symbol=sym)
+                        tick_recv_ns = int(data.get("recv_ns") or 0)
+                        self.on_tick(
+                            token=token,
+                            ltp=ltp,
+                            bid=bid,
+                            ask=ask,
+                            ts=ts,
+                            topic_token=topic_token,
+                            symbol=sym,
+                            tick_recv_ns=tick_recv_ns,
+                        )
                     elif topic == b"HEARTBEAT":
                         self.on_heartbeat(float(data.get("timestamp", time.time())))
 

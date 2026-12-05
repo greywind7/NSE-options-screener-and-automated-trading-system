@@ -131,9 +131,8 @@ class QuotesBroker:
         bids = [[float(v) for v in lvl] for lvl in tick.get("bids", []) if isinstance(lvl, (list, tuple))]
         asks = [[float(v) for v in lvl] for lvl in tick.get("asks", []) if isinstance(lvl, (list, tuple))]
 
-        # Tolerate optional option Greeks/OI/IV fields on incoming TICK.OPT messages while keeping
-        # downstream LVC and QUOTE.* stream payloads strictly to core execution quote fields.
-        quote_data = {
+        # Streaming QUOTE.* payload omits Greeks to keep high-frequency pub/sub lean for execution tracks.
+        stream_data: Dict[str, Any] = {
             "token": token,
             "symbol": tick.get("symbol", ""),
             "ltp": ltp,
@@ -145,40 +144,95 @@ class QuotesBroker:
             "asks": asks,
             "timestamp": ts,
         }
+        if tick.get("recv_ns"):
+            stream_data["recv_ns"] = int(tick["recv_ns"])
+
+        lvc_data = dict(stream_data)
+        lvc_data["_last_seen_wall"] = time.time()
         sym = tick.get("symbol", "")
         is_opt = is_option_contract(token) or is_option_contract(sym)
-        self._lvc[token] = quote_data
+        has_greeks = any(k in tick and tick.get(k) is not None for k in ("delta", "gamma", "theta", "vega", "iv", "oi"))
+        prev_lvc = self._lvc.get(token) or {}
+        if has_greeks:
+            lvc_data["delta"] = float(tick.get("delta") or 0.0)
+            lvc_data["gamma"] = float(tick.get("gamma") or 0.0)
+            lvc_data["theta"] = float(tick.get("theta") or 0.0)
+            lvc_data["vega"] = float(tick.get("vega") or 0.0)
+            lvc_data["iv"] = float(tick.get("iv") or 0.0)
+            lvc_data["oi"] = float(tick.get("oi") or 0.0)
+            lvc_data["greeks_ts"] = float(ts)
+        elif is_opt and "greeks_ts" in prev_lvc:
+            # Preserve prior Greeks if an interleaved depth-only tick omits Greeks fields
+            for gk in ("delta", "gamma", "theta", "vega", "iv", "oi", "greeks_ts"):
+                if gk in prev_lvc:
+                    lvc_data[gk] = prev_lvc[gk]
+
+        self._lvc[token] = lvc_data
         # Only index/stream under sym alias for genuine equity ticks (or option trading symbols),
         # preventing mock/synthetic option ticks with symbol='RELIANCE' from polluting underlying equity quotes.
         allow_sym_alias = bool(sym) and ((not is_opt) or is_option_contract(sym))
         if allow_sym_alias:
             norm_sym = normalize_instrument_token(sym)
-            self._lvc[norm_sym] = quote_data
+            self._lvc[norm_sym] = lvc_data
             if ":" not in sym and not is_opt:
-                self._lvc[f"NSE:{sym}"] = quote_data
+                self._lvc[f"NSE:{sym}"] = lvc_data
 
         # If this contract or underlying is currently subscribed by superstructures/tracks, broadcast update
+        # STRICT INVARIANT: Streaming QUOTE.* channel never includes option Greeks.
         if token in self.subscribed_tokens:
-            payload = pack_message(quote_data)
+            payload = pack_message(stream_data)
             topic = f"QUOTE.{token}".encode("utf-8")
             self._publish_stream(topic, payload)
 
         if allow_sym_alias:
             norm_sym = normalize_instrument_token(sym)
             if norm_sym != token and norm_sym in self.subscribed_tokens:
-                payload = pack_message(quote_data)
+                payload = pack_message(stream_data)
                 topic = f"QUOTE.{norm_sym}".encode("utf-8")
                 self._publish_stream(topic, payload)
             elif not is_opt and ":" not in sym:
                 nse_sym = f"NSE:{sym}".upper()
                 if nse_sym != token and nse_sym in self.subscribed_tokens:
-                    payload = pack_message(quote_data)
+                    payload = pack_message(stream_data)
                     topic = f"QUOTE.{nse_sym}".encode("utf-8")
                     self._publish_stream(topic, payload)
 
-    def _format_quote(self, q: Dict[str, Any], best_depth: bool) -> Dict[str, Any]:
+    @staticmethod
+    def _strip_greeks_for_stream(q: Dict[str, Any]) -> Dict[str, Any]:
+        """Return core streaming quote dictionary strictly stripped of option Greeks and internal fields."""
+        out = {
+            "token": q["token"],
+            "symbol": q["symbol"],
+            "ltp": q["ltp"],
+            "bid": q["bid"],
+            "ask": q["ask"],
+            "bid_qty": q["bid_qty"],
+            "ask_qty": q["ask_qty"],
+            "bids": q.get("bids", []),
+            "asks": q.get("asks", []),
+            "timestamp": q["timestamp"],
+        }
+        if q.get("recv_ns"):
+            out["recv_ns"] = int(q["recv_ns"])
+        return out
+
+    def _prune_stale_lvc(self, now_wall: Optional[float] = None, max_age_sec: float = 900.0) -> int:
+        """Evict stale, unsubscribed option entries from LVC to bound memory over long sessions (MED-03)."""
+        now_w = now_wall if now_wall is not None else time.time()
+        to_delete = [
+            tok
+            for tok, q in self._lvc.items()
+            if tok not in self.subscribed_tokens
+            and is_option_contract(tok)
+            and (now_w - float(q.get("_last_seen_wall") or 0.0)) > max_age_sec
+        ]
+        for tok in to_delete:
+            self._lvc.pop(tok, None)
+        return len(to_delete)
+
+    def _format_quote(self, q: Dict[str, Any], best_depth: bool, include_greeks: bool = False) -> Dict[str, Any]:
         if best_depth:
-            return {
+            out = {
                 "token": q["token"],
                 "symbol": q["symbol"],
                 "ltp": q["ltp"],
@@ -188,7 +242,13 @@ class QuotesBroker:
                 "ask_qty": q["ask_qty"],
                 "timestamp": q["timestamp"],
             }
-        return q
+        else:
+            out = self._strip_greeks_for_stream(q)
+        if include_greeks and ("greeks_ts" in q or "delta" in q):
+            for gk in ("delta", "gamma", "theta", "vega", "iv", "oi", "greeks_ts"):
+                if gk in q:
+                    out[gk] = q[gk]
+        return out
 
     def _handle_request(self) -> bool:
         """Handle incoming ROUTER snapshot or subscription request. Returns True if a request was processed."""
@@ -201,6 +261,7 @@ class QuotesBroker:
             payload = unpack_message(frames[2])
             action = payload.get("action", "")
             best_depth = payload.get("best_depth", True)
+            include_greeks = bool(payload.get("include_greeks", action == "GET_SNAPSHOT"))
 
             if action in ("GET_QUOTES", "GET_SNAPSHOT"):
                 tokens = payload.get("tokens", [])
@@ -209,9 +270,14 @@ class QuotesBroker:
                     for t in tokens:
                         norm = normalize_instrument_token(t)
                         if norm in self._lvc:
-                            result[norm] = self._format_quote(self._lvc[norm], best_depth=best_depth)
+                            result[norm] = self._format_quote(
+                                self._lvc[norm], best_depth=best_depth, include_greeks=include_greeks
+                            )
                 else:
-                    result = {k: self._format_quote(v, best_depth=best_depth) for k, v in self._lvc.items()}
+                    result = {
+                        k: self._format_quote(v, best_depth=best_depth, include_greeks=include_greeks)
+                        for k, v in self._lvc.items()
+                    }
                 reply_payload = pack_message({"status": "SUCCESS", "quotes": result})
 
             elif action == "SUBSCRIBE":
@@ -226,9 +292,9 @@ class QuotesBroker:
                         if norm in self._lvc:
                             q_formatted = self._format_quote(self._lvc[norm], best_depth=best_depth)
                             quotes_snap[norm] = q_formatted
-                            # Also publish snapshot immediately to stream so subscriber has prevailing depth
+                            # Also publish snapshot immediately to stream (strictly stripped of Greeks)
                             topic = f"QUOTE.{norm}".encode("utf-8")
-                            self._publish_stream(topic, pack_message(self._lvc[norm]))
+                            self._publish_stream(topic, pack_message(self._strip_greeks_for_stream(self._lvc[norm])))
 
                 ref_counts = {t: len(self.subscribers_by_token[t]) for t in self.subscribed_tokens}
                 reply_payload = pack_message({
@@ -310,6 +376,7 @@ class QuotesBroker:
         poller.register(self.sub, zmq.POLLIN)
         poller.register(self.router, zmq.POLLIN)
         last_hb_ts = time.time()
+        last_prune_ts = last_hb_ts
 
         try:
             while self.running:
@@ -336,6 +403,9 @@ class QuotesBroker:
                     if now - last_hb_ts >= 1.0:
                         self._emit_heartbeat(now)
                         last_hb_ts = now
+                    if now - last_prune_ts >= 60.0:
+                        self._prune_stale_lvc(now_wall=now)
+                        last_prune_ts = now
                 except zmq.ZMQError:
                     break
                 except Exception as e:
@@ -377,10 +447,17 @@ class QuotesBrokerClient:
         self.socket.setsockopt(zmq.SNDTIMEO, timeout_ms)
         self.socket.connect(self.router_ipc)
 
-    def get_quotes(self, tokens: List[str], best_depth: bool = True) -> Dict[str, Dict[str, Any]]:
-        """Query multiple quotes atomically. Pass best_depth=False to retrieve full 5-level bids/asks arrays."""
+    def get_quotes(
+        self, tokens: List[str], best_depth: bool = True, include_greeks: bool = False
+    ) -> Dict[str, Dict[str, Any]]:
+        """Query multiple quotes atomically. Pass include_greeks=True for RMS snapshot Greeks."""
         norm_tokens = [normalize_instrument_token(t) for t in tokens]
-        req = pack_message({"action": "GET_QUOTES", "tokens": norm_tokens, "best_depth": best_depth})
+        req = pack_message({
+            "action": "GET_QUOTES",
+            "tokens": norm_tokens,
+            "best_depth": best_depth,
+            "include_greeks": include_greeks,
+        })
         try:
             self.socket.send_multipart([b"", req])
             frames = self.socket.recv_multipart()
@@ -391,9 +468,11 @@ class QuotesBrokerClient:
             pass
         return {}
 
-    def get_quote(self, token: str, best_depth: bool = True) -> Optional[Dict[str, Any]]:
-        """Query single quote. Pass best_depth=False to retrieve full 5-level bids/asks arrays."""
-        res = self.get_quotes([token], best_depth=best_depth)
+    def get_quote(
+        self, token: str, best_depth: bool = True, include_greeks: bool = False
+    ) -> Optional[Dict[str, Any]]:
+        """Query single quote. Pass include_greeks=True for RMS snapshot Greeks."""
+        res = self.get_quotes([token], best_depth=best_depth, include_greeks=include_greeks)
         norm = normalize_instrument_token(token)
         return res.get(norm)
 

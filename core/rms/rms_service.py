@@ -20,6 +20,7 @@ from core.common.logging_utils import get_logger
 from core.common.symbol_utils import normalize_instrument_token
 from core.common.time_utils import IST
 from core.quotes.quotes_broker import QuotesBrokerClient, DEFAULT_QUOTES_ROUTER_IPC
+from common.utils.greeks import solve_dynamic_atr_min
 
 _logger = get_logger("RMS_SERVICE")
 
@@ -27,10 +28,31 @@ DEFAULT_ALERTS_SUB_IPC = "ipc:///tmp/scoring_alerts_pub.ipc"
 DEFAULT_RMS_PUB_IPC = "ipc:///tmp/rms_strike_pub.ipc"
 
 
-def get_current_expiry_tag(ref_date: Optional[date] = None) -> str:
-    """Compute nearest Thursday expiry tag (e.g. '26NOV') for fallback symbol construction."""
-    d = ref_date or date.today()
+def get_current_expiry_tag(
+    ref_date: Optional[date] = None,
+    now_dt: Optional[datetime] = None,
+) -> str:
+    """
+    Compute nearest Thursday expiry tag (e.g. '26NOV') for fallback symbol construction.
+    On Thursday after 15:30 IST (when live clock or datetime is evaluated), rolls over
+    cleanly to next Thursday's expiry tag (F3-04).
+    """
+    dt_ref: Optional[datetime] = None
+    if isinstance(ref_date, datetime):
+        dt_ref = ref_date
+        d = ref_date.date()
+    elif now_dt is not None:
+        dt_ref = now_dt
+        d = ref_date or now_dt.date()
+    elif ref_date is not None:
+        d = ref_date
+    else:
+        dt_ref = datetime.now(tz=IST)
+        d = dt_ref.date()
+
     days_ahead = (3 - d.weekday()) % 7
+    if days_ahead == 0 and dt_ref is not None and (dt_ref.hour, dt_ref.minute) >= (15, 30):
+        days_ahead = 7
     thursday = d + timedelta(days=days_ahead)
     return f"{thursday.day:02d}{thursday.strftime('%b').upper()}"
 
@@ -113,16 +135,34 @@ class RMSService:
         self.atr_spread_gate_mult = float(
             kwargs.get("atr_spread_gate_mult", risk_cfg.get("atr_spread_gate_mult", 2.0))
         )
+        dyn_cfg = risk_cfg.get("dynamic_atr_gate", {})
+        self.dynamic_atr_enabled = bool(
+            kwargs.get("dynamic_atr_enabled", dyn_cfg.get("enabled", True))
+        )
+        self.dyn_atr_h_margin = float(kwargs.get("dyn_atr_h_margin", dyn_cfg.get("h_margin", 0.020)))
+        self.dyn_atr_m_mult = float(kwargs.get("dyn_atr_m_mult", dyn_cfg.get("m_mult", 1.00)))
+        self.dyn_atr_hold_sec = float(kwargs.get("dyn_atr_hold_sec", dyn_cfg.get("hold_sec", 600.0)))
+        self.dyn_atr_floor = float(kwargs.get("dyn_atr_floor", dyn_cfg.get("atr_min_floor", 0.0010)))
+        self.dyn_atr_cap = float(kwargs.get("dyn_atr_cap", dyn_cfg.get("atr_min_cap", 0.0045)))
+
+        is_test = any(m in sys.modules for m in ("unittest", "pytest"))
+        self.persist_opportunities = bool(
+            kwargs.get("persist_opportunities", not is_test)
+        )
+        self.logs_dir = str(kwargs.get("logs_dir", "logs"))
+
         cap_raw = kwargs.get(
             "max_alerts_per_symbol_per_day",
             scoring_cfg.get("max_alerts_per_symbol_per_day", risk_cfg.get("max_alerts_per_symbol_per_day", 3)),
         )
         self.max_alerts_per_symbol_per_day: Optional[int] = int(cap_raw) if cap_raw is not None and int(cap_raw) > 0 else None
         self._daily_symbol_counts: Dict[tuple, int] = {}
+        self.missing_greeks_fallback_count: int = 0
         self.default_expiry_tag = str(
             kwargs.get("default_expiry_tag") or risk_cfg.get("default_expiry_tag") or get_current_expiry_tag()
         )
         self.running = False
+        self._load_daily_symbol_counts()
 
         # Load lot sizes and metadata from universe
         self.lot_sizes: Dict[str, int] = {}
@@ -150,6 +190,59 @@ class RMSService:
 
         # Client to query QuotesBroker LVC
         self.quotes_client = QuotesBrokerClient(router_ipc=self.quotes_router_ipc, ctx=self.ctx)
+
+    def _counts_state_path(self, date_str: Optional[str] = None) -> str:
+        d = date_str or datetime.now(tz=IST).strftime("%Y-%m-%d")
+        return os.path.join(self.logs_dir, f"rms_daily_counts_{d}.json")
+
+    def _load_daily_symbol_counts(self) -> None:
+        """Restore today's per-symbol opportunity count across RMS restarts (F3-03)."""
+        if not self.persist_opportunities:
+            return
+        d = datetime.now(tz=IST).strftime("%Y-%m-%d")
+        path = self._counts_state_path(d)
+        if not os.path.exists(path):
+            return
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            if isinstance(data, dict):
+                for sym, cnt in data.items():
+                    self._daily_symbol_counts[(d, str(sym).upper())] = int(cnt)
+        except Exception as e:
+            _logger.warning(f"Failed loading persisted daily symbol counts: {e}")
+
+    def _save_daily_symbol_counts(self, date_str: str) -> None:
+        """Persist per-symbol daily cap counters atomically for restart safety (F3-03)."""
+        if not self.persist_opportunities:
+            return
+        try:
+            os.makedirs(self.logs_dir, exist_ok=True)
+            path = self._counts_state_path(date_str)
+            day_data = {
+                sym: cnt
+                for (d, sym), cnt in self._daily_symbol_counts.items()
+                if d == date_str
+            }
+            tmp_path = f"{path}.tmp"
+            with open(tmp_path, "w", encoding="utf-8") as f:
+                json.dump(day_data, f)
+            os.replace(tmp_path, path)
+        except Exception:
+            pass
+
+    def _persist_opportunity(self, opp: ActionableOpportunity, date_str: str) -> None:
+        """Persist qualified ActionableOpportunity JSONL for Web UI Alerts tab (Engine 4.0)."""
+        if not self.persist_opportunities:
+            return
+        try:
+            alerts_dir = os.path.join(self.logs_dir, "alerts")
+            os.makedirs(alerts_dir, exist_ok=True)
+            out_path = os.path.join(alerts_dir, f"opportunities_{date_str}.jsonl")
+            with open(out_path, "a", encoding="utf-8") as f:
+                f.write(json.dumps(opp.to_dict()) + "\n")
+        except Exception:
+            pass
 
     def _load_universe(self) -> None:
         if os.path.exists(self.universe_csv):
@@ -269,8 +362,8 @@ class RMSService:
             if fallback_sym != token_str:
                 query_tokens.append(fallback_sym)
 
-        # Query QuotesBroker
-        raw_quotes = self.quotes_client.get_quotes(query_tokens)
+        # Query QuotesBroker snapshot (with option Greeks for Dynamic ATR_min)
+        raw_quotes = self.quotes_client.get_quotes(query_tokens, include_greeks=True)
 
         resolved: Dict[str, Any] = {}
         for role, (strike_val, token_str, fallback_sym) in tokens_by_role.items():
@@ -288,26 +381,61 @@ class RMSService:
             if not passes_spread_gate(bid, ask, max_spread_pct=max_spread_pct):
                 # Spread is too wide or quote invalid; skip this illiquid strike
                 continue
-            if self.atr_spread_gate_enabled and atr > 0.0:
-                if not passes_atr_spread_gate(
-                    bid,
-                    ask,
-                    spot=trigger_price,
-                    atr=atr,
-                    min_move_to_spread_mult=self.atr_spread_gate_mult,
-                ):
-                    continue
+
+            spread_pct = (ask - bid) / ask
+            atr_pct = (atr / trigger_price) if (atr > 0.0 and trigger_price > 0.0) else 0.0
+            delta = float(q.get("delta") or 0.0)
+            gamma = float(q.get("gamma") or 0.0)
+            theta = float(q.get("theta") or 0.0)
+            iv = float(q.get("iv") or 0.0)
+            dyn_atr_min: Optional[float] = None
+
+            if atr > 0.0 and trigger_price > 0.0:
+                if self.dynamic_atr_enabled and abs(delta) > 0.05:
+                    dyn_atr_min = solve_dynamic_atr_min(
+                        spot=trigger_price,
+                        ask=ask,
+                        spread_pct=spread_pct,
+                        delta=delta,
+                        gamma=gamma,
+                        theta_daily=theta,
+                        h_margin=self.dyn_atr_h_margin,
+                        m_mult=self.dyn_atr_m_mult,
+                        hold_sec=self.dyn_atr_hold_sec,
+                        atr_min_floor=self.dyn_atr_floor,
+                        atr_min_cap=self.dyn_atr_cap,
+                    )
+                    if atr_pct < dyn_atr_min:
+                        continue
+                else:
+                    if self.dynamic_atr_enabled and abs(delta) <= 0.05:
+                        self.missing_greeks_fallback_count += 1
+                    if self.atr_spread_gate_enabled and not passes_atr_spread_gate(
+                        bid,
+                        ask,
+                        spot=trigger_price,
+                        atr=atr,
+                        min_move_to_spread_mult=self.atr_spread_gate_mult,
+                    ):
+                        continue
 
             resolved[role] = {
                 "token": norm_token,
                 "strike": strike_val,
                 "option_type": opt_type,
-                "ltp": float(q.get("ltp", 0.0)),
+                "ltp": ltp,
                 "bid": bid,
                 "ask": ask,
                 "bid_qty": int(q.get("bid_qty", 0)),
                 "ask_qty": int(q.get("ask_qty", 0)),
                 "lot_size": lot_size,
+                "spread_pct": round(spread_pct, 5),
+                "delta": delta,
+                "gamma": gamma,
+                "theta": theta,
+                "iv": iv,
+                "dyn_atr_min": round(float(dyn_atr_min), 6) if dyn_atr_min is not None else 0.0,
+                "atr_pct": round(float(atr_pct), 6),
             }
 
         if "ITM1" in resolved and "ITM" not in resolved:
@@ -342,16 +470,20 @@ class RMSService:
             atr=float(getattr(alert, "atr", 0.0) or 0.0),
         )
         if not strikes:
-            _logger.warning(
+            _logger.info(
                 f"Alert {alert.alert_id} rejected: no liquid strikes for "
                 f"{alert.symbol} {alert.direction} @ {alert.trigger_price:.2f}"
             )
             return None
 
         self._daily_symbol_counts[cap_key] = self._daily_symbol_counts.get(cap_key, 0) + 1
+        self._save_daily_symbol_counts(date_str)
 
         strat_id = str(getattr(alert, "strategy_id", None) or "momentum")
         strat_tags = dict(getattr(alert, "strategy_tags", None) or {})
+        rep_strike = strikes.get("ATM") or next(iter(strikes.values()))
+        atr_val = float(getattr(alert, "atr", 0.0) or 0.0)
+        atr_pct = (atr_val / alert.trigger_price) if (atr_val > 0.0 and alert.trigger_price > 0.0) else 0.0
         opp = ActionableOpportunity(
             opp_id=f"OPP_{alert.symbol}_{int(time.time()*1000)}",
             alert_id=alert.alert_id,
@@ -370,8 +502,16 @@ class RMSService:
             clv=alert.clv,
             strategy_id=strat_id,
             strategy_tags=strat_tags,
+            buy_share=float(getattr(alert, "buy_share", 0.5) or 0.5),
+            effort_res=float(getattr(alert, "effort_res", 0.0) or 0.0),
+            atr_pct=round(atr_pct, 6),
+            dyn_atr_min=float(rep_strike.get("dyn_atr_min", 0.0) or 0.0),
+            tick_received_ns=int(getattr(alert, "tick_received_ns", 0) or 0),
+            scoring_emit_ns=int(getattr(alert, "scoring_emit_ns", 0) or 0),
+            rms_emit_ns=time.time_ns(),
         )
 
+        self._persist_opportunity(opp, date_str)
         topic = f"OPP.{strat_id}.{alert.symbol}".encode("utf-8")
         payload = pack_message(opp)
         self.pub.send_multipart([topic, payload], flags=zmq.NOBLOCK)

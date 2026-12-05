@@ -79,11 +79,22 @@ class TestConfigAndSchedule(unittest.TestCase):
         self.assertEqual(ft_cfg.get("fixed_target_inr"), 750.0)
         self.assertEqual(ft_cfg.get("breakeven_trigger_pct"), 0.025)
 
-        # Scoring 3.0 parameters from config
+        # Scoring 4.0 default & 3.1 legacy parameters from config
         sc_cfg = mgr.get_scoring_config()
-        self.assertEqual(sc_cfg.get("min_volume_thrust_mult"), 2.0)
-        self.assertEqual(sc_cfg.get("min_clv"), 0.75)
-        self.assertEqual(sc_cfg.get("invalidation_retrace_pct"), 0.50)
+        self.assertEqual(mgr.get_scoring_version(), "4.0")
+        self.assertEqual(sc_cfg.get("scoring_mode"), "effort_res")
+        self.assertEqual(sc_cfg.get("min_volume_thrust_mult"), 2.5)
+        self.assertEqual(sc_cfg.get("min_clv"), 0.55)
+        self.assertEqual(sc_cfg.get("flag_min_flow_share"), 0.58)
+        self.assertEqual(sc_cfg.get("flag_min_effort_res"), 1.10)
+
+        sc_cfg_legacy = mgr.get_scoring_config(version="3.1")
+        self.assertEqual(sc_cfg_legacy.get("min_volume_thrust_mult"), 2.0)
+        self.assertEqual(sc_cfg_legacy.get("min_clv"), 0.75)
+        self.assertEqual(sc_cfg_legacy.get("invalidation_retrace_pct"), 0.50)
+
+        # Config schema validation passes without raising ValueError
+        mgr.validate()
 
         # RMS and risk parameters from config
         rk_cfg = mgr.get_risk_config()

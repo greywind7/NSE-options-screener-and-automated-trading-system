@@ -25,6 +25,13 @@ import numpy as np
 import polars as pl
 
 from common.interfaces import ExecutionContext, TradeState
+from common.utils.greeks import (
+    PRE_GREEKS_CUTOFF_DATE,
+    compute_assumed_delta,
+    compute_dte_days,
+    is_pre_greeks_date,
+    solve_dynamic_atr_min,
+)
 from core.candles.candle_manager import CandleManager
 from core.candles.shm_layout import unlink_shm
 from core.common.charges import (
@@ -40,6 +47,7 @@ from core.common.ipc_schemas import (
     OrderResult,
     SetupAlert,
 )
+from core.common.logging_utils import get_logger
 from core.common.symbol_utils import (
     is_option_contract,
     normalize_instrument_token,
@@ -49,6 +57,9 @@ from core.config.config_loader import get_config_manager
 from core.rms.mode_risk import ModeRiskManager
 from core.rms.rms_service import passes_atr_spread_gate, passes_spread_gate
 from strategies.momentum.scoring_engine import ScoringEngine3
+
+_sim_logger = get_logger("SIM_ENGINE")
+_IST_OFFSET_SEC = 19800
 
 
 @dataclass
@@ -118,6 +129,8 @@ class SimDelayedExecutionContext(ExecutionContext):
         self.min_delay_ms = min_delay_ms
         self.max_delay_ms = max_delay_ms
         self.pending_orders: List[Tuple[float, OrderRequest]] = []
+        self.modify_stats: Dict[str, int] = {"submitted": 0, "filled": 0, "failed": 0}
+        self.modify_events: List[Dict[str, Any]] = []
         self.risk_mgr = ModeRiskManager(
             mode="paper_delayed",
             starting_capital=starting_capital,
@@ -134,7 +147,7 @@ class SimDelayedExecutionContext(ExecutionContext):
         return self._frozen or self.risk_mgr.is_circuit_breaker_tripped()
 
     def submit_order(self, request: OrderRequest) -> None:
-        if request.transaction_type == "BUY":
+        if request.transaction_type in ("BUY", "MODIFY"):
             delay_sec = (
                 _DELAY_RNG.uniform(self.min_delay_ms, self.max_delay_ms) / 1000.0
                 if self.max_delay_ms > self.min_delay_ms
@@ -149,6 +162,15 @@ class SimDelayedExecutionContext(ExecutionContext):
     def record_trade_event(self, event_type: str, data: Dict[str, Any]) -> None:
         if event_type == "TRADE_EXIT" and "realized_pnl" in data:
             self.risk_mgr.update_pnl(float(data["realized_pnl"]))
+        elif event_type == "TRADE_MODIFY_SUBMITTED":
+            self.modify_stats["submitted"] += 1
+            self.modify_events.append({"event": event_type, "data": data})
+        elif event_type == "TRADE_MODIFY_FILLED":
+            self.modify_stats["filled"] += 1
+            self.modify_events.append({"event": event_type, "data": data})
+        elif event_type == "TRADE_MODIFY_FAILED":
+            self.modify_stats["failed"] += 1
+            self.modify_events.append({"event": event_type, "data": data})
 
 
 class ColumnarSimEngine:
@@ -172,6 +194,10 @@ class ColumnarSimEngine:
         strategy_cfg: Optional[Dict[str, Any]] = None,
         cached_equity_df: Optional[pl.DataFrame] = None,
         cached_options_df: Optional[pl.DataFrame] = None,
+        scoring_version: Optional[str] = None,
+        scoring_mode: Optional[str] = None,
+        cached_options_by_token: Optional[Dict[str, Dict[str, np.ndarray]]] = None,
+        cached_options_catalog: Optional[Dict[str, Dict[str, List[Tuple[float, str]]]]] = None,
     ):
         from common.tracks.base_track import _parse_time_to_minutes
         from common.tracks.factory import get_enabled_track_names
@@ -180,6 +206,8 @@ class ColumnarSimEngine:
         self.strategy_cfg = strategy_cfg
         self._cached_equity_df = cached_equity_df
         self._cached_options_df = cached_options_df
+        self._cached_options_by_token = cached_options_by_token
+        self._cached_options_catalog = cached_options_catalog
         self.tracks = tracks or get_enabled_track_names(strategy_cfg)
         self.modes = [m.strip() for m in modes] if modes else ["paper", "paper_delayed"]
         self.capital = capital
@@ -258,9 +286,29 @@ class ColumnarSimEngine:
         self.eod_squareoff_minutes = _parse_time_to_minutes(self.eod_squareoff_time, 15 * 60 + 15)
 
         cfg_risk = cfg.get_risk_config()
-        cfg_scoring = cfg.get_scoring_config()
+        resolved_ver = str(
+            scoring_version
+            or strat_momentum.get("scoring_version")
+            or ("3.1" if scoring_mode == "e10" else cfg.get_scoring_version())
+        )
+        cfg_scoring = cfg.get_scoring_config(version=resolved_ver)
         strat_risk = strat_momentum.get("risk", {}) if isinstance(strat_momentum.get("risk"), dict) else {}
-        strat_scoring = strat_momentum.get("scoring_engine_3_0", {}) if isinstance(strat_momentum.get("scoring_engine_3_0"), dict) else {}
+        strat_scoring_key = "scoring_engine_3_0" if resolved_ver.startswith("3") else "scoring_engine_4_0"
+        strat_scoring = strat_momentum.get(strat_scoring_key, {}) if isinstance(strat_momentum.get(strat_scoring_key), dict) else {}
+        if not strat_scoring and isinstance(strat_momentum.get("scoring_engine_3_0"), dict):
+            strat_scoring = strat_momentum["scoring_engine_3_0"]
+
+        self.scoring_version = resolved_ver
+        self.scoring_mode = str(
+            scoring_mode
+            or strat_scoring.get("scoring_mode")
+            or cfg_scoring.get("scoring_mode")
+            or ("e10" if resolved_ver.startswith("3") else "effort_res")
+        )
+        self.pole_unlock_enabled = bool(
+            strat_scoring.get("pole_unlock_enabled", cfg_scoring.get("pole_unlock_enabled", False))
+        )
+
         self.enable_circuit_breaker = bool(
             strat_risk.get("enable_circuit_breaker", cfg_risk.get("enable_circuit_breaker", False))
         )
@@ -276,20 +324,34 @@ class ColumnarSimEngine:
         self.atr_spread_gate_mult = float(
             strat_risk.get("atr_spread_gate_mult", cfg_risk.get("atr_spread_gate_mult", 2.0))
         )
+        dyn_cfg = strat_risk.get("dynamic_atr_gate") or cfg_risk.get("dynamic_atr_gate") or {}
+        self.dynamic_atr_enabled = (
+            False if self.scoring_mode == "e10" else bool(dyn_cfg.get("enabled", True))
+        )
+        self.dyn_atr_h_margin = float(dyn_cfg.get("h_margin", 0.020))
+        self.dyn_atr_m_mult = float(dyn_cfg.get("m_mult", 1.00))
+        self.dyn_atr_hold_sec = float(dyn_cfg.get("hold_sec", 600.0))
+        self.dyn_atr_floor = float(dyn_cfg.get("atr_min_floor", 0.0010))
+        self.dyn_atr_cap = float(dyn_cfg.get("atr_min_cap", 0.0045))
+
         self.min_candle_elapsed_sec = float(
             strat_scoring.get("min_candle_elapsed_sec", cfg_scoring.get("min_candle_elapsed_sec", 15.0))
         )
         self.flag_pole_buffer_pct = float(
             strat_scoring.get("flag_pole_buffer_pct", cfg_scoring.get("flag_pole_buffer_pct", 0.25))
         )
+        default_exp = 0.0040 if self.scoring_mode == "effort_res" else 0.0045
         self.pure_3bar_expansion_pct = float(
-            strat_scoring.get("pure_3bar_expansion_pct", cfg_scoring.get("pure_3bar_expansion_pct", 0.0045))
+            strat_scoring.get("pure_3bar_expansion_pct", cfg_scoring.get("pure_3bar_expansion_pct", default_exp))
         )
         cap_raw = strat_scoring.get(
             "max_alerts_per_symbol_per_day",
             cfg_scoring.get("max_alerts_per_symbol_per_day", 3),
         )
         self.max_alerts_per_symbol_per_day: Optional[int] = int(cap_raw) if cap_raw is not None and int(cap_raw) > 0 else None
+        self._missing_greeks_warnings: int = 0
+        self._assumed_greeks_uses: int = 0
+        self._warned_missing_greeks_dates: Set[str] = set()
 
         if delay_sec is not None:
             self.min_delay_ms = float(delay_sec) * 1000.0
@@ -328,21 +390,33 @@ class ColumnarSimEngine:
         self.tracks_by_mode: Dict[str, Dict[str, Any]] = {}
 
     def _load_manifest_catalog(self) -> None:
-        """Load option contract metadata and canonical strike ladder from subscription manifest."""
-        manifest_candidates = [
-            os.path.join(self.data_path, "subscription_manifest.json"),
-            "data/manifest/subscription_manifest.json",
-            "data/subscription_manifest.json",
-        ]
+        """Load option contract metadata and canonical strike ladder matching the recorded session date."""
         date_hint = self.session_date
         if not date_hint and self.data_path:
             m = re.search(r"(\d{4}-\d{2}-\d{2}|\d{8})", os.path.basename(os.path.normpath(self.data_path)))
             if m:
                 date_hint = m.group(1)
+
+        manifest_candidates = [os.path.join(self.data_path, "subscription_manifest.json")]
         if date_hint:
             d_nodash = date_hint.replace("-", "")
-            manifest_candidates.insert(0, f"data/subscription_manifest_{d_nodash}.json")
-            manifest_candidates.insert(0, f"data/manifest/subscription_manifest_{d_nodash}.json")
+            manifest_candidates = [
+                f"data/manifest/subscription_manifest_{d_nodash}.json",
+                f"data/subscription_manifest_{d_nodash}.json",
+                os.path.join(self.data_path, "subscription_manifest.json"),
+            ]
+            from datetime import datetime
+            today_nodash = datetime.utcfromtimestamp(int(time.time()) + _IST_OFFSET_SEC).strftime("%Y%m%d")
+            if d_nodash == today_nodash:
+                manifest_candidates.extend([
+                    "data/manifest/subscription_manifest.json",
+                    "data/subscription_manifest.json",
+                ])
+        else:
+            manifest_candidates.extend([
+                "data/manifest/subscription_manifest.json",
+                "data/subscription_manifest.json",
+            ])
 
         m_path = None
         for p in manifest_candidates:
@@ -455,6 +529,13 @@ class ColumnarSimEngine:
         if self._cached_equity_df is not None:
             self.df_equity = self._cached_equity_df
             self.df_options = self._cached_options_df
+            if self._cached_options_by_token is not None and self._cached_options_catalog is not None:
+                self.options_by_token = self._cached_options_by_token
+                self.options_catalog = self._cached_options_catalog
+                self._load_manifest_catalog()
+                self._load_lot_sizes()
+                self._options_row_count = len(self.df_options) if self.df_options is not None else self._options_row_count
+                return self.df_equity, self.df_options
             if build_index and self.df_options is not None and len(self.df_options) > 0:
                 self._build_options_index()
             return self.df_equity, self.df_options
@@ -504,7 +585,7 @@ class ColumnarSimEngine:
         return self.df_equity, self.df_options
 
     def _build_options_index(self) -> None:
-        """Build lightning-fast O(log N) numpy lookup tables for option depth by token."""
+        """Build fast O(log N) contiguous NumPy lookup tables (and optional Greeks) for option depth by token."""
         if self.df_options is None or len(self.df_options) == 0:
             return
         self._options_row_count = max(self._options_row_count, len(self.df_options))
@@ -513,43 +594,66 @@ class ColumnarSimEngine:
         self._load_lot_sizes()
 
         df = self.df_options
-        if "exchange_timestamp" in df.columns:
-            df = df.sort(["token", "exchange_timestamp"])
+        sort_cols = ["token", "exchange_timestamp"] if "exchange_timestamp" in df.columns else ["token"]
+        df = df.sort(sort_cols)
 
-        partitions = df.partition_by("token", as_dict=True)
-        # Seed catalog from manifest options_map so missing/unrecorded middle strikes never shift ATM/ITM/OTM labels,
-        # while allowing recorded option tokens in df_options to override per-strike (e.g. synthetic tests).
+        tok_arr = df["token"].to_numpy()
+        n_rows = len(tok_arr)
+        sym_arr = df["symbol"].to_numpy() if "symbol" in df.columns else None
+        ts_all = df["exchange_timestamp"].to_numpy().astype(np.float64, copy=False) if "exchange_timestamp" in df.columns else np.zeros(n_rows, dtype=np.float64)
+        bid_all = df["bid"].to_numpy().astype(np.float64, copy=False) if "bid" in df.columns else np.zeros(n_rows, dtype=np.float64)
+        ask_all = df["ask"].to_numpy().astype(np.float64, copy=False) if "ask" in df.columns else np.zeros(n_rows, dtype=np.float64)
+        ltp_all = df["ltp"].to_numpy().astype(np.float64, copy=False) if "ltp" in df.columns else bid_all
+        bq_all = df["bid_qty"].to_numpy().astype(np.int64, copy=False) if "bid_qty" in df.columns else np.zeros(n_rows, dtype=np.int64)
+        aq_all = df["ask_qty"].to_numpy().astype(np.int64, copy=False) if "ask_qty" in df.columns else np.zeros(n_rows, dtype=np.int64)
+
+        has_delta = "delta" in df.columns
+        delta_all = df["delta"].fill_null(0.0).to_numpy().astype(np.float64, copy=False) if has_delta else None
+        gamma_all = df["gamma"].fill_null(0.0).to_numpy().astype(np.float64, copy=False) if "gamma" in df.columns else None
+        theta_all = df["theta"].fill_null(0.0).to_numpy().astype(np.float64, copy=False) if "theta" in df.columns else None
+        iv_all = df["iv"].fill_null(0.0).to_numpy().astype(np.float64, copy=False) if "iv" in df.columns else None
+
+        boundaries = [0]
+        if n_rows > 1:
+            changes = np.flatnonzero(tok_arr[1:] != tok_arr[:-1]) + 1
+            boundaries.extend(changes.tolist())
+        boundaries.append(n_rows)
+
+        sym_re = re.compile(r"^([A-Z0-9&-]+?)(\d{2}[A-Z]{3})(\d+(?:\.\d+)?)(CE|PE)$", re.IGNORECASE)
+        # Preserve matching-date / explicit manifest grid so unrecorded middle strikes never shift ATM/ITM/OTM roles.
         catalog_by_key: Dict[Tuple[str, str, float], str] = dict(getattr(self, "_manifest_catalog_map", {}))
 
-        for tok_tuple, sub_df in partitions.items():
-            tok = tok_tuple[0] if isinstance(tok_tuple, tuple) else tok_tuple
-            norm_token = normalize_instrument_token(tok)
-
-            ts = sub_df["exchange_timestamp"].to_numpy().astype(np.float64) if "exchange_timestamp" in sub_df.columns else np.zeros(len(sub_df))
-            bids = sub_df["bid"].to_numpy().astype(np.float64) if "bid" in sub_df.columns else np.zeros(len(sub_df))
-            asks = sub_df["ask"].to_numpy().astype(np.float64) if "ask" in sub_df.columns else np.zeros(len(sub_df))
-            ltps = sub_df["ltp"].to_numpy().astype(np.float64) if "ltp" in sub_df.columns else bids
-            bid_qtys = sub_df["bid_qty"].to_numpy().astype(np.int64) if "bid_qty" in sub_df.columns else np.zeros(len(sub_df), dtype=np.int64)
-            ask_qtys = sub_df["ask_qty"].to_numpy().astype(np.int64) if "ask_qty" in sub_df.columns else np.zeros(len(sub_df), dtype=np.int64)
-            if len(ts) > 1 and not bool(np.all(ts[:-1] <= ts[1:])):
-                order = np.argsort(ts, kind="mergesort")
-                ts, bids, asks, ltps, bid_qtys, ask_qtys = ts[order], bids[order], asks[order], ltps[order], bid_qtys[order], ask_qtys[order]
-
-            self.options_by_token[norm_token] = {
-                "timestamps": ts,
-                "bids": bids,
-                "asks": asks,
-                "ltps": ltps,
-                "bid_qtys": bid_qtys,
-                "ask_qtys": ask_qtys,
+        for i in range(len(boundaries) - 1):
+            s_i, e_i = boundaries[i], boundaries[i + 1]
+            norm_token = normalize_instrument_token(tok_arr[s_i])
+            entry: Dict[str, np.ndarray] = {
+                "timestamps": ts_all[s_i:e_i],
+                "bids": bid_all[s_i:e_i],
+                "asks": ask_all[s_i:e_i],
+                "ltps": ltp_all[s_i:e_i],
+                "bid_qtys": bq_all[s_i:e_i],
+                "ask_qtys": aq_all[s_i:e_i],
             }
+            if delta_all is not None:
+                entry["deltas"] = delta_all[s_i:e_i]
+            if gamma_all is not None:
+                entry["gammas"] = gamma_all[s_i:e_i]
+            if theta_all is not None:
+                entry["thetas"] = theta_all[s_i:e_i]
+            if iv_all is not None:
+                entry["ivs"] = iv_all[s_i:e_i]
+            self.options_by_token[norm_token] = entry
 
-            # Register in options catalog: try contract string parsing first, then manifest token map, then row symbol
-            opt_details = parse_option_details(norm_token) or self.token_map.get(norm_token)
-            if not opt_details and "symbol" in sub_df.columns and len(sub_df) > 0:
-                first_sym = sub_df["symbol"][0]
-                if first_sym:
-                    opt_details = parse_option_details(first_sym)
+            first_sym = sym_arr[s_i] if sym_arr is not None else None
+            opt_details = parse_option_details(norm_token)
+            if not opt_details and first_sym:
+                opt_details = parse_option_details(first_sym)
+                if not opt_details:
+                    m_sym = sym_re.match(str(first_sym).upper().replace(" ", ""))
+                    if m_sym:
+                        opt_details = (m_sym.group(1), float(m_sym.group(3)), m_sym.group(4).upper())
+            if not opt_details:
+                opt_details = self.token_map.get(norm_token)
             if opt_details:
                 und, strike, otype = opt_details
                 und_u = und.upper()
@@ -561,7 +665,6 @@ class ColumnarSimEngine:
         for (und_u, ot_u, s_val), tok in catalog_by_key.items():
             self.options_catalog.setdefault(und_u, {"CE": [], "PE": []})[ot_u].append((s_val, tok))
 
-        # Sort strikes ascending in catalog
         for und in self.options_catalog:
             for otype in ("CE", "PE"):
                 self.options_catalog[und][otype].sort(key=lambda item: item[0])
@@ -569,7 +672,7 @@ class ColumnarSimEngine:
     def get_option_quote(self, token: str, timestamp: float) -> Optional[Dict[str, Any]]:
         """
         Exact-timestamp lookup from ingested option depth dataset.
-        Finds the prevailing bid/ask immediately at or prior to timestamp.
+        Finds the prevailing bid/ask (and Greeks if recorded) immediately at or prior to timestamp.
         """
         norm = normalize_instrument_token(token)
         data = self.options_by_token.get(norm)
@@ -579,7 +682,6 @@ class ColumnarSimEngine:
         ts_arr = data["timestamps"]
         idx = int(np.searchsorted(ts_arr, timestamp, side="right") - 1)
         if idx < 0:
-            # If before first tick, check if within 10 seconds of market open
             if len(ts_arr) > 0 and abs(ts_arr[0] - timestamp) <= 10.0:
                 idx = 0
             else:
@@ -589,8 +691,7 @@ class ColumnarSimEngine:
         bid = float(data["bids"][idx])
         ltp = float(data["ltps"][idx])
 
-        # Preserve genuine book depth: never fabricate bid/ask from LTP
-        return {
+        quote = {
             "token": norm,
             "bid": bid,
             "ask": ask,
@@ -599,13 +700,29 @@ class ColumnarSimEngine:
             "ask_qty": int(data["ask_qtys"][idx]),
             "timestamp": float(ts_arr[idx]),
         }
+        if "deltas" in data:
+            quote["delta"] = float(data["deltas"][idx])
+        if "gammas" in data:
+            quote["gamma"] = float(data["gammas"][idx])
+        if "thetas" in data:
+            quote["theta"] = float(data["thetas"][idx])
+        if "ivs" in data:
+            quote["iv"] = float(data["ivs"][idx])
+        return quote
 
     def resolve_sim_strikes(
-        self, symbol: str, direction: str, trigger_price: float, timestamp: float, atr: float = 0.0
+        self,
+        symbol: str,
+        direction: str,
+        trigger_price: float,
+        timestamp: float,
+        atr: float = 0.0,
+        session_date: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
         Resolve option strikes for symbol from ingested option depth catalog.
-        Queries exact prevailing prices from the ingested file and enforces spread gate.
+        Enforces spread gate and Engine 4.0 Dynamic Greeks ATR_min gate with strict
+        date-scoped Pre-Greeks assumed delta safeguard (< 2026-11-30 ONLY).
         """
         und = symbol.upper()
         otype = "CE" if direction.upper() == "BULL" else "PE"
@@ -614,21 +731,16 @@ class ColumnarSimEngine:
         if not available:
             return {}
 
-        # Find closest strike to trigger price (ATM)
         strikes = [item[0] for item in available]
         idx_atm = int(np.argmin([abs(s - trigger_price) for s in strikes]))
         atm_strike, atm_token = available[idx_atm]
 
-        # Enforce ATM Proximity Invariant:
-        # True ATM strike must be within reasonable distance of trigger price (<= max(step * 1.5, trigger_price * 0.02)).
-        # Prevents selecting deep ITM/OTM strikes when true near-money contracts were not tracked/recorded.
         from core.rms.rms_service import get_strike_step
         step = get_strike_step(trigger_price)
         max_atm_distance = max(step * 1.5, trigger_price * 0.02)
         if abs(atm_strike - trigger_price) > max_atm_distance:
             return {}
 
-        # ITM and OTM strikes
         itm1_idx = max(0, idx_atm - 1) if otype == "CE" else min(len(available) - 1, idx_atm + 1)
         itm2_idx = max(0, idx_atm - 2) if otype == "CE" else min(len(available) - 1, idx_atm + 2)
         otm1_idx = min(len(available) - 1, idx_atm + 1) if otype == "CE" else max(0, idx_atm - 1)
@@ -641,13 +753,20 @@ class ColumnarSimEngine:
 
         candidates = {
             "ATM": (atm_strike, atm_token),
-            "ITM": (itm_strike, itm_token),
             "ITM1": (itm_strike, itm_token),
             "ITM2": (itm2_strike, itm2_token),
-            "OTM": (otm_strike, otm_token),
             "OTM1": (otm_strike, otm_token),
             "OTM2": (otm2_strike, otm2_token),
         }
+
+        from datetime import datetime
+        eff_date = (
+            session_date
+            or self.session_date
+            or datetime.utcfromtimestamp(int(timestamp) + _IST_OFFSET_SEC).strftime("%Y-%m-%d")
+        )
+        is_pre = is_pre_greeks_date(eff_date)
+        dte_days = compute_dte_days(eff_date) if is_pre else 0.0
 
         lot_size = self.lot_sizes.get(und, 250)
         resolved: Dict[str, Any] = {}
@@ -658,18 +777,64 @@ class ColumnarSimEngine:
 
             ask = q["ask"]
             bid = q["bid"]
-            # Enforce configurable max spread percentage (3% default) and ATR/Spread edge gate across Live and Sim
             if not passes_spread_gate(bid, ask, max_spread_pct=self.max_spread_pct):
                 continue
-            if self.atr_spread_gate_enabled and atr > 0.0:
-                if not passes_atr_spread_gate(
-                    bid,
-                    ask,
-                    spot=trigger_price,
-                    atr=atr,
-                    min_move_to_spread_mult=self.atr_spread_gate_mult,
-                ):
-                    continue
+
+            spread_pct = (ask - bid) / ask
+            atr_pct = (atr / trigger_price) if (atr > 0.0 and trigger_price > 0.0) else 0.0
+            raw_delta = float(q.get("delta") or 0.0)
+            raw_gamma = float(q.get("gamma") or 0.0)
+            raw_theta = float(q.get("theta") or 0.0)
+            raw_iv = float(q.get("iv") or 0.0)
+            dyn_atr_min = 0.0
+
+            if atr > 0.0 and trigger_price > 0.0:
+                delta = 0.0
+                gamma = 0.0
+                theta = 0.0
+                if abs(raw_delta) > 1e-6:
+                    delta = abs(raw_delta)
+                    gamma = max(0.0, raw_gamma)
+                    theta = raw_theta
+                elif is_pre:
+                    # Strictly limited to pre-Greeks historical recordings (< 2026-11-30)
+                    mid = 0.5 * (ask + bid) if bid > 0.0 else ask
+                    delta = compute_assumed_delta(trigger_price, float(strike_val), otype, dte_days, mid)
+                    self._assumed_greeks_uses += 1
+                else:
+                    # Live/post-Greeks session missing Greeks: warn once & refuse fake BS delta
+                    self._missing_greeks_warnings += 1
+                    if eff_date not in self._warned_missing_greeks_dates:
+                        self._warned_missing_greeks_dates.add(eff_date)
+                        _sim_logger.warning(
+                            f"[{eff_date}] Missing live Greeks on {tok}; using static ATR/spread safeguard instead of assumed delta."
+                        )
+
+                if self.dynamic_atr_enabled and abs(delta) > 0.05:
+                    dyn_atr_min = solve_dynamic_atr_min(
+                        spot=trigger_price,
+                        ask=ask,
+                        spread_pct=spread_pct,
+                        delta=delta,
+                        gamma=gamma,
+                        theta_daily=theta,
+                        h_margin=self.dyn_atr_h_margin,
+                        m_mult=self.dyn_atr_m_mult,
+                        hold_sec=self.dyn_atr_hold_sec,
+                        atr_min_floor=self.dyn_atr_floor,
+                        atr_min_cap=self.dyn_atr_cap,
+                    )
+                    if atr_pct < dyn_atr_min:
+                        continue
+                elif self.atr_spread_gate_enabled:
+                    if not passes_atr_spread_gate(
+                        bid,
+                        ask,
+                        spot=trigger_price,
+                        atr=atr,
+                        min_move_to_spread_mult=self.atr_spread_gate_mult,
+                    ):
+                        continue
 
             resolved[role] = {
                 "token": tok,
@@ -681,7 +846,19 @@ class ColumnarSimEngine:
                 "bid_qty": q["bid_qty"],
                 "ask_qty": q["ask_qty"],
                 "lot_size": lot_size,
+                "spread_pct": round(spread_pct, 5),
+                "delta": raw_delta,
+                "gamma": raw_gamma,
+                "theta": raw_theta,
+                "iv": raw_iv,
+                "dyn_atr_min": round(float(dyn_atr_min), 6),
+                "atr_pct": round(float(atr_pct), 6),
             }
+
+        if "ITM1" in resolved and "ITM" not in resolved:
+            resolved["ITM"] = resolved["ITM1"]
+        if "OTM1" in resolved and "OTM" not in resolved:
+            resolved["OTM"] = resolved["OTM1"]
 
         return resolved
 
@@ -751,13 +928,14 @@ class ColumnarSimEngine:
             min_candle_elapsed_sec=self.min_candle_elapsed_sec,
             flag_pole_buffer_pct=self.flag_pole_buffer_pct,
             pure_3bar_expansion_pct=self.pure_3bar_expansion_pct,
+            scoring_version=self.scoring_version,
+            scoring_mode=self.scoring_mode,
+            pole_unlock_enabled=self.pole_unlock_enabled,
         )
         print(
-            f"  • Scoring Engine: min_pole_pct={scoring_eng.min_pole_pct*100.0:.2f}% | "
-            f"min_clv={scoring_eng.min_clv} | elapsed>={scoring_eng.min_candle_elapsed_sec:.0f}s | "
-            f"flag_buf={scoring_eng.flag_pole_buffer_pct*100.0:.0f}% | "
-            f"3bar_exp>={scoring_eng.pure_3bar_expansion_pct*100.0:.2f}% | "
-            f"cap={self.max_alerts_per_symbol_per_day}/sym/day"
+            f"  • Scoring v{scoring_eng.scoring_version} ({scoring_eng.scoring_mode}): "
+            f"rVOL>={scoring_eng.min_volume_thrust_mult:.1f}x | min_clv={scoring_eng.min_clv} | "
+            f"dyn_atr={'ON' if self.dynamic_atr_enabled else 'OFF'} | cap={self.max_alerts_per_symbol_per_day}/sym/day"
         )
 
         # 2. Initialize Execution Superstructures & Tracks for active modes only
@@ -898,10 +1076,60 @@ class ColumnarSimEngine:
                         opt_cursor[norm_tok] = idx
                         heapq.heappush(opt_heap, (float(opt_data["timestamps"][idx]), norm_tok, idx))
 
+        def _drain_delayed_orders(fallback_m_name: str, fallback_tr_name: str, fallback_track: Any, trade_obj: Optional[TradeState] = None) -> None:
+            nonlocal delay_seq
+            if ctx_delayed is None or not ctx_delayed.pending_orders:
+                return
+            while ctx_delayed.pending_orders:
+                rel_ts, req = ctx_delayed.pending_orders.pop(0)
+                delay_seq += 1
+                tr = tracks_by_mode.get("paper_delayed", {}).get(req.track, fallback_track)
+                t_ref = trade_obj
+                if t_ref is None and req.transaction_type == "MODIFY":
+                    mod_tid = getattr(tr, "_pending_modify_orders", {}).get(req.order_id)
+                    if mod_tid:
+                        t_ref = getattr(tr, "_all_trades_by_id", {}).get(mod_tid) or getattr(tr, "active_trades", {}).get(mod_tid)
+                pending_delayed_meta[req.order_id] = (fallback_m_name, req.track or fallback_tr_name, tr, t_ref)
+                heapq.heappush(delayed_heap, (rel_ts, delay_seq, req))
+
         def _process_delayed_release(release_ts: float, req: OrderRequest) -> None:
             opt_q = self.get_option_quote(req.instrument_token, release_ts)
             meta_entry = pending_delayed_meta.pop(req.order_id, None)
             track = meta_entry[2] if meta_entry else tracks_by_mode.get("paper_delayed", {}).get(req.track)
+            if req.transaction_type == "MODIFY":
+                trade_ref = meta_entry[3] if meta_entry else None
+                if trade_ref is None or trade_ref.status != "OPEN":
+                    res = OrderResult(
+                        order_id=req.order_id,
+                        status="REJECTED",
+                        fill_price=0.0,
+                        fill_quantity=0,
+                        fill_timestamp=release_ts,
+                        error_message="MODIFY_FAILED_SL_HIT_EARLIER",
+                    )
+                else:
+                    rel_bid = float(opt_q["bid"]) if opt_q and opt_q.get("bid", 0.0) > 0.0 else float(trade_ref.current_bid or 0.0)
+                    if 0.0 < rel_bid <= float(req.trigger_price):
+                        res = OrderResult(
+                            order_id=req.order_id,
+                            status="REJECTED",
+                            fill_price=0.0,
+                            fill_quantity=0,
+                            fill_timestamp=release_ts,
+                            error_message="MODIFY_FAILED_PRICE_BELOW_SL",
+                        )
+                    else:
+                        res = OrderResult(
+                            order_id=req.order_id,
+                            status="FILLED",
+                            fill_price=float(req.trigger_price),
+                            fill_quantity=req.quantity,
+                            fill_timestamp=release_ts,
+                        )
+                if track:
+                    track.on_order_result(res)
+                return
+
             if opt_q and opt_q["ask"] > 0:
                 fill_price = opt_q["ask"]
                 capital_delta = (fill_price - req.price) * req.quantity
@@ -938,7 +1166,7 @@ class ColumnarSimEngine:
                 track.on_order_result(res)
                 if res.status == "FILLED" and meta_entry is not None:
                     m_name, tr_name, _, trade_obj = meta_entry
-                    if trade_obj.status == "OPEN":
+                    if trade_obj is not None and trade_obj.status == "OPEN":
                         _register_filled_trade(m_name, tr_name, track, trade_obj, release_ts)
 
         def _flush_events(limit_ts: float, inclusive: bool) -> None:
@@ -985,8 +1213,10 @@ class ColumnarSimEngine:
                             trade.metadata["underlying_ltp"] = latest_equity_ltp[trade.symbol]
                         tracks_to_notify[(m_name, tr_name)] = tr_obj
 
-                    for tr_obj in tracks_to_notify.values():
+                    for (m_name, tr_name), tr_obj in tracks_to_notify.items():
                         tr_obj.on_tick(token=norm_tok, ltp=ltp, bid=bid, ask=ask, ts=o_ts, symbol="")
+                        if m_name == "paper_delayed":
+                            _drain_delayed_orders(m_name, tr_name, tr_obj)
 
                     still_alive = [e for e in alive if e[3].status == "OPEN"]
                     if len(still_alive) < len(alive):
@@ -1009,16 +1239,26 @@ class ColumnarSimEngine:
                     for (m_name, tr_name), tr_obj in list(open_tracks.items()):
                         before_open = len(tr_obj.active_trades)
                         tr_obj.on_heartbeat(hb_ts)
+                        if m_name == "paper_delayed":
+                            _drain_delayed_orders(m_name, tr_name, tr_obj)
                         if len(tr_obj.active_trades) < before_open:
                             had_closure = True
                     if had_closure:
                         _prune_open_state()
 
         supports_subset_eval = "symbol_indices" in inspect.signature(scoring_eng.evaluate_universe).parameters
+        _day_str_cache: Dict[int, str] = {}
 
-        def _dispatch_alerts(alerts: List[SetupAlert], eval_ts: float, dt_curr: datetime) -> None:
+        def _fast_ist_date(ts_val: float) -> str:
+            day_num = (int(ts_val) + _IST_OFFSET_SEC) // 86400
+            d_s = _day_str_cache.get(day_num)
+            if d_s is None:
+                d_s = datetime.utcfromtimestamp(int(ts_val) + _IST_OFFSET_SEC).strftime("%Y-%m-%d")
+                _day_str_cache[day_num] = d_s
+            return d_s
+
+        def _dispatch_alerts(alerts: List[SetupAlert], eval_ts: float, ist_date: str) -> None:
             nonlocal delay_seq
-            ist_date = dt_curr.strftime("%Y-%m-%d")
             for alert in alerts:
                 cap_key = (ist_date, alert.symbol.upper())
                 if (
@@ -1033,6 +1273,7 @@ class ColumnarSimEngine:
                     trigger_price=alert.trigger_price,
                     timestamp=eval_ts,
                     atr=float(getattr(alert, "atr", 0.0) or 0.0),
+                    session_date=ist_date,
                 )
                 if not resolved_strikes:
                     continue
@@ -1063,11 +1304,7 @@ class ColumnarSimEngine:
                         if new_trade is None:
                             continue
                         if m_name == "paper_delayed" and ctx_delayed is not None:
-                            while ctx_delayed.pending_orders:
-                                rel_ts, req = ctx_delayed.pending_orders.pop(0)
-                                delay_seq += 1
-                                pending_delayed_meta[req.order_id] = (m_name, tr_name, track, new_trade)
-                                heapq.heappush(delayed_heap, (rel_ts, delay_seq, req))
+                            _drain_delayed_orders(m_name, tr_name, track, new_trade)
                         else:
                             _register_filled_trade(m_name, tr_name, track, new_trade, eval_ts)
 
@@ -1106,9 +1343,11 @@ class ColumnarSimEngine:
                         tracks_for_sym[(m_name, tr_name)] = tr_obj
                 if tracks_for_sym:
                     had_sym_closure = False
-                    for tr_obj in tracks_for_sym.values():
+                    for (m_name, tr_name), tr_obj in tracks_for_sym.items():
                         before_open = len(tr_obj.active_trades)
                         tr_obj.on_tick(token=canonical_sym, ltp=ltp, bid=ltp, ask=ltp, ts=t_curr, symbol=canonical_sym)
+                        if m_name == "paper_delayed":
+                            _drain_delayed_orders(m_name, tr_name, tr_obj)
                         if len(tr_obj.active_trades) < before_open:
                             had_sym_closure = True
                     if had_sym_closure:
@@ -1137,8 +1376,7 @@ class ColumnarSimEngine:
                         should_tick_eval = True
 
             if is_sweep or should_tick_eval:
-                dt_curr = datetime.fromtimestamp(t_curr, tz=IST)
-                curr_minutes = dt_curr.hour * 60 + dt_curr.minute
+                curr_minutes = ((int(t_curr) + _IST_OFFSET_SEC) % 86400) // 60
                 if is_sweep:
                     last_scoring_eval_ts = t_curr
                 if curr_minutes < self.entry_freeze_minutes:
@@ -1148,7 +1386,7 @@ class ColumnarSimEngine:
                         else scoring_eng.evaluate_universe(now_ts=t_curr, symbol_indices=(sym_idx,))
                     )
                     if alerts:
-                        _dispatch_alerts(alerts, t_curr, dt_curr)
+                        _dispatch_alerts(alerts, t_curr, _fast_ist_date(t_curr))
 
         # Final EOD Auto Square-off for any remaining open positions
         last_ts = float(ts_arr[-1]) if total_eq > 0 else 0.0

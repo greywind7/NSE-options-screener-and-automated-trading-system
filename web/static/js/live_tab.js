@@ -131,6 +131,31 @@ window.LiveTab = {
     if (feesEl) {
       feesEl.innerText = window.App.formatINR(targetFees, false);
     }
+
+    const latObj = (
+      this.currentModeFilter !== "all" && this.liveData.modes[this.currentModeFilter]
+        ? this.liveData.modes[this.currentModeFilter]?.summary?.latency_telemetry
+        : overall.latency_telemetry
+    ) || {};
+    const latEl = document.getElementById("live-stat-latency");
+    const latSubEl = document.getElementById("live-stat-latency-sub");
+    if (latEl) {
+      if (latObj.sample_count > 0 && latObj.avg_system_latency_ms !== null && latObj.avg_system_latency_ms !== undefined) {
+        latEl.innerText = `${Number(latObj.avg_system_latency_ms).toFixed(2)} ms`;
+        latEl.className = "stat-value " + (latObj.avg_system_latency_ms <= 5.0 ? "val-profit" : "val-amber");
+      } else {
+        latEl.innerText = "- ms";
+        latEl.className = "stat-value";
+      }
+    }
+    if (latSubEl) {
+      if (latObj.sample_count > 0 && latObj.by_tx_type) {
+        const parts = Object.entries(latObj.by_tx_type).map(([k, v]) => `${k}: ${Number(v).toFixed(2)}ms`);
+        latSubEl.innerText = `${parts.join(" | ")} (n=${latObj.sample_count})`;
+      } else {
+        latSubEl.innerText = "Tick → Order (BUY/SELL/MOD)";
+      }
+    }
   },
 
   appendTrackRow(tbody, mName, trName, trStats) {
@@ -145,8 +170,8 @@ window.LiveTab = {
 
     const netClass = trStats.net_pnl >= 0 ? "val-profit" : "val-loss";
     const mtmClass = trStats.mtm_pnl >= 0 ? "val-profit" : "val-loss";
-    const startBudget = trStats.start_budget || 250000;
-    const currentBudget = trStats.current_budget || (startBudget + trStats.net_pnl);
+    const startBudget = trStats.start_budget ?? 250000;
+    const currentBudget = trStats.current_budget ?? (startBudget + trStats.net_pnl);
 
     tr.innerHTML = `
       <td><span class="badge badge-${mName}">${mName.toUpperCase()}</span></td>

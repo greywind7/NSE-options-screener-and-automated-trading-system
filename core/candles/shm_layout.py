@@ -35,7 +35,8 @@ CANDLE_DTYPE = np.dtype(
         ("rvol", "<f4"),            # 4 bytes: Strict Current Candle rVOL (float32)
         ("atr", "<f4"),             # 4 bytes: 14-period Average True Range (float32)
         ("is_closed", "?"),         # 1 byte:  Boolean flag (True if bar finished, False if active)
-        ("reserved", "<u1", (7,)),  # 7 bytes: Explicit padding to align struct to 48 bytes
+        ("buy_share", "<f4"),       # 4 bytes: Lee-Ready uptick buyer volume fraction [0..1] (float32)
+        ("reserved", "<u1", (3,)),  # 3 bytes: Explicit padding to align struct to 48 bytes
     ],
     align=False,
 )
@@ -103,6 +104,9 @@ class MmapSharedMemoryAdapter:
                 os.remove(self.file_path)
         except Exception:
             pass
+
+    def __del__(self) -> None:
+        self.close()
 
 
 def create_or_attach_shm(name: str = SHM_NAME, create: bool = False) -> Union[SharedMemory, MmapSharedMemoryAdapter]:

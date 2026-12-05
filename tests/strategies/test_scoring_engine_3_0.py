@@ -35,6 +35,8 @@ class TestScoringEngine3(unittest.TestCase):
             universe_csv="data/filtered.csv",
             enable_zmq=False,
             persist_alerts=False,
+            scoring_mode="e10",
+            scoring_version="3.1",
         )
 
     def tearDown(self):
@@ -200,6 +202,8 @@ class TestScoringEngine3(unittest.TestCase):
             min_pole_pct=0.08,  # 8.0% minimum pole
             enable_zmq=False,
             persist_alerts=False,
+            scoring_mode="e10",
+            scoring_version="3.1",
         )
         self.assertEqual(engine_high_pole.min_pole_pct, 0.08)
 
@@ -208,6 +212,8 @@ class TestScoringEngine3(unittest.TestCase):
             min_pole_pct=5.0,  # 5.0% passed as percentage (normalized to 0.05)
             enable_zmq=False,
             persist_alerts=False,
+            scoring_mode="e10",
+            scoring_version="3.1",
         )
         self.assertEqual(engine_pct_normalized.min_pole_pct, 0.05)
 
@@ -229,6 +235,8 @@ class TestScoringEngine3(unittest.TestCase):
             min_pole_pct=0.005,
             enable_zmq=False,
             persist_alerts=False,
+            scoring_mode="e10",
+            scoring_version="3.1",
         )
         alert_low = engine_low._check_flag_breakout(
             symbol, sym_idx, bar_idx, self.candles[sym_idx, bar_idx], 3.0, 50.0, now_ts
@@ -242,6 +250,8 @@ class TestScoringEngine3(unittest.TestCase):
             min_pole_pct=0.05,
             enable_zmq=False,
             persist_alerts=False,
+            scoring_mode="e10",
+            scoring_version="3.1",
         )
         alert_high = engine_high._check_flag_breakout(
             symbol, sym_idx, bar_idx, self.candles[sym_idx, bar_idx], 3.0, 50.0, now_ts

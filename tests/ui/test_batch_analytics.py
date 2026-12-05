@@ -261,13 +261,25 @@ class TestRegimeClassifierAndBatchAnalytics(unittest.TestCase):
         self.assertAlmostEqual(rep_cross_open["leaderboard"][0]["net_pnl"], 2500.0)
         self.assertAlmostEqual(rep_cross_close["leaderboard"][0]["net_pnl"], 0.0)
 
-        # Spotlights & Rollups present
+        # Spotlights & Rollups present (max_green_days replaced by highest_avg_rank & highest_cum_rank)
         self.assertEqual(report["spotlights"]["highest_net"]["track"], "E10_W3_CAP3_ATM")
-        self.assertIn("max_green_days", report["spotlights"])
-        self.assertEqual(report["spotlights"]["max_green_days"]["track"], "E10_W3_CAP3_ATM")
+        self.assertNotIn("max_green_days", report["spotlights"])
+        self.assertIn("highest_avg_rank", report["spotlights"])
+        self.assertIn("highest_cum_rank", report["spotlights"])
+        self.assertEqual(report["spotlights"]["highest_avg_rank"]["track"], "E10_W3_CAP3_ATM")
+        self.assertEqual(report["spotlights"]["highest_cum_rank"]["track"], "E10_W3_CAP3_ATM")
         self.assertIn("most_consistent", report["spotlights"])
         self.assertTrue(len(report["family_rollup"]) >= 2)
         self.assertTrue(len(report["intraday_breakdown"]) == 3)
+
+        # Verify 1st-order avg_rank and 2nd-order cum_rank calculation & sorting
+        rep_avg = compute_batch_report(runs=[run1, run2, run3], rank_by="avg_rank")
+        paper_avg_rows = [r for r in rep_avg["leaderboard"] if r["mode"] == "paper"]
+        self.assertAlmostEqual(paper_avg_rows[0]["avg_rank"], 1.33, places=2)
+        self.assertAlmostEqual(paper_avg_rows[0]["cum_rank"], 1.0, places=2)
+        rep_cum = compute_batch_report(runs=[run1, run2, run3], rank_by="cum_rank")
+        paper_cum_rows = [r for r in rep_cum["leaderboard"] if r["mode"] == "paper"]
+        self.assertEqual(paper_cum_rows[0]["track"], "E10_W3_CAP3_ATM")
 
         # Verify 45-degree linear slope consistency vs sawtooth curve with identical Net P&L
         run_s1 = _make_mock_run("RUN-S1", "2026-11-16", {

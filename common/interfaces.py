@@ -39,6 +39,8 @@ class TradeState:
     ratchet_level: int = 0
     underlying_entry_price: Optional[float] = None
     underlying_exit_price: Optional[float] = None
+    pending_modify_sl: float = 0.0
+    pending_modify_order_id: Optional[str] = None
     metadata: Dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> Dict[str, Any]:

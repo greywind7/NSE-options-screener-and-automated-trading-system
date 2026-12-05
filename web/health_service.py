@@ -6,8 +6,10 @@ or any registered process dies unexpectedly.
 """
 from __future__ import annotations
 
+import asyncio
 from datetime import datetime
 import glob
+import json
 import os
 import re
 import subprocess
@@ -40,6 +42,16 @@ def _normalize_level(raw_level: str) -> str:
     if lvl in ("CRITICAL", "FATAL", "ERR", "ERROR"):
         return "ERROR"
     return lvl
+
+
+def infer_log_tier(filename: str) -> str:
+    """Classify log filename cleanly into 'CORE' (infra/RMS/quotes) vs 'STRATEGY' (scoring/exec)."""
+    name = (filename or "").lower()
+    if any(k in name for k in ("scoring", "paper", "live", "strategy", "superstructure")):
+        return "STRATEGY"
+    if any(k in name for k in ("feed_handler", "candle_manager", "quotes_broker", "market_recorder", "rms_service", "web_server")):
+        return "CORE"
+    return "CORE"
 
 
 class HealthService:
@@ -344,10 +356,65 @@ class HealthService:
             },
         }
 
-    def get_status(self, target_date: Optional[str] = None) -> Dict[str, Any]:
-        """Compute full system health status (GREEN / YELLOW / RED), process table, IPC/SHM, and today's log summary."""
-        today_str = target_date or datetime.now(tz=IST).strftime("%Y-%m-%d")
+    def _ack_path(self) -> str:
+        return os.path.join(self.logs_dir, "health_ack.json")
+
+    def _load_ack(self, target_date: str) -> Optional[Dict[str, Any]]:
+        path = self._ack_path()
+        if not os.path.exists(path):
+            return None
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            if isinstance(data, dict) and data.get("ack_date") == target_date:
+                return data
+        except Exception:
+            pass
+        return None
+
+    def acknowledge_alerts(self, target_date: Optional[str] = None) -> Dict[str, Any]:
+        """Persist alert acknowledgment watermark so dealt-with WARNs/ERRORs reset status to GREEN."""
+        now_dt = datetime.now(tz=IST)
+        today_str = target_date or now_dt.strftime("%Y-%m-%d")
+        ack_time_str = now_dt.strftime("%H:%M:%S.%f")[:-3]
         pids = load_pids(self.pids_file)
+        dead_roles = sorted(
+            role for role, info in pids.items()
+            if not (int(info.get("pid") or 0) > 0 and is_pid_alive(int(info.get("pid") or 0)))
+        )
+        payload = {
+            "ack_date": today_str,
+            "ack_time_str": ack_time_str,
+            "ack_epoch": now_dt.timestamp(),
+            "acked_dead_roles": dead_roles,
+        }
+        os.makedirs(self.logs_dir, exist_ok=True)
+        tmp = f"{self._ack_path()}.tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(payload, f)
+        os.replace(tmp, self._ack_path())
+        return {"status": "acknowledged", **payload}
+
+    async def aget_status(self, target_date: Optional[str] = None, tier: str = "ALL") -> Dict[str, Any]:
+        """Async wrapper running subprocess `ps` & disk log parsing off the asyncio event loop (F6-01)."""
+        return await asyncio.to_thread(self.get_status, target_date=target_date, tier=tier)
+
+    def get_status(
+        self,
+        target_date: Optional[str] = None,
+        tier: str = "ALL",
+        ps_metrics: Optional[Dict[int, Dict[str, Any]]] = None,
+    ) -> Dict[str, Any]:
+        """Compute system health status (GREEN / YELLOW / RED) with Core/Strategy separation and ack reset."""
+        today_str = target_date or datetime.now(tz=IST).strftime("%Y-%m-%d")
+        req_tier = (tier or "ALL").strip().upper()
+        if req_tier not in ("ALL", "CORE", "STRATEGY"):
+            req_tier = "ALL"
+
+        pids = load_pids(self.pids_file)
+        ack_data = self._load_ack(today_str)
+        ack_time = str(ack_data.get("ack_time_str") or "") if ack_data else ""
+        acked_dead = set(ack_data.get("acked_dead_roles") or []) if ack_data else set()
 
         alive_map: Dict[str, bool] = {}
         alive_pids: List[int] = []
@@ -358,53 +425,90 @@ class HealthService:
             if alive:
                 alive_pids.append(pid)
 
-        ps_metrics = self._query_ps_metrics(alive_pids)
+        if ps_metrics is None:
+            ps_metrics = self._query_ps_metrics(alive_pids)
 
         # Parse all *.log files for today
         log_files = self._list_log_files()
         parsed_by_file: Dict[str, Dict[str, Any]] = {}
         total_errors_today = 0
         total_warns_today = 0
+        unacked_errors = 0
+        unacked_warns = 0
+        tier_stats: Dict[str, Dict[str, int]] = {
+            "CORE": {"errors": 0, "warns": 0, "procs": 0, "running": 0, "dead": 0},
+            "STRATEGY": {"errors": 0, "warns": 0, "procs": 0, "running": 0, "dead": 0},
+        }
         recent_errors: List[Dict[str, Any]] = []
         log_file_summaries: List[Dict[str, Any]] = []
 
         for lpath in log_files:
             parsed = self._parse_today_log_file(lpath, today_str)
             fname = parsed["file"]
+            f_tier = infer_log_tier(fname)
             parsed_by_file[fname] = parsed
-            total_errors_today += parsed["error_count"]
-            total_warns_today += parsed["warn_count"]
-            recent_errors.extend([e for e in parsed["entries"] if e["level"] == "ERROR"])
-            try:
-                sz_kb = round(os.path.getsize(lpath) / 1024.0, 1)
-                mtime_str = datetime.fromtimestamp(os.path.getmtime(lpath), tz=IST).strftime("%Y-%m-%d %H:%M:%S")
-            except Exception:
-                sz_kb = 0.0
-                mtime_str = "-"
-            log_file_summaries.append({
-                "file": fname,
-                "size_kb": sz_kb,
-                "mtime": mtime_str,
-                "today_errors": parsed["error_count"],
-                "today_warns": parsed["warn_count"],
-                "today_infos": parsed["info_count"],
-            })
+
+            f_err = parsed["error_count"]
+            f_warn = parsed["warn_count"]
+            tier_stats[f_tier]["errors"] += f_err
+            tier_stats[f_tier]["warns"] += f_warn
+
+            if req_tier in ("ALL", f_tier):
+                total_errors_today += f_err
+                total_warns_today += f_warn
+                for e in parsed["entries"]:
+                    is_post_ack = (not ack_time) or (e.get("time", "") != "-" and str(e.get("time", "")) > ack_time)
+                    if e["level"] == "ERROR":
+                        if is_post_ack:
+                            unacked_errors += 1
+                            recent_errors.append(e)
+                    elif e["level"] == "WARN" and is_post_ack:
+                        unacked_warns += 1
+                try:
+                    sz_kb = round(os.path.getsize(lpath) / 1024.0, 1)
+                    mtime_str = datetime.fromtimestamp(os.path.getmtime(lpath), tz=IST).strftime("%Y-%m-%d %H:%M:%S")
+                except Exception:
+                    sz_kb = 0.0
+                    mtime_str = "-"
+                log_file_summaries.append({
+                    "file": fname,
+                    "tier": f_tier,
+                    "size_kb": sz_kb,
+                    "mtime": mtime_str,
+                    "today_errors": f_err,
+                    "today_warns": f_warn,
+                    "today_infos": parsed["info_count"],
+                })
 
         processes: List[Dict[str, Any]] = []
         dead_roles: List[str] = []
+        unacked_dead_roles: List[str] = []
         for role in sorted(pids.keys()):
             info = pids[role]
+            p_tier = str(info.get("tier") or infer_process_tier(role)).upper()
+            bucket = "STRATEGY" if "STRAT" in p_tier or p_tier == "STRATEGY" else "CORE"
             pid = int(info.get("pid") or 0)
             alive = alive_map.get(role, False)
+            tier_stats[bucket]["procs"] += 1
+            if alive:
+                tier_stats[bucket]["running"] += 1
+            else:
+                tier_stats[bucket]["dead"] += 1
+
+            if req_tier not in ("ALL", bucket):
+                continue
+
             if not alive:
                 dead_roles.append(role)
+                if role not in acked_dead:
+                    unacked_dead_roles.append(role)
             pm = ps_metrics.get(pid, {})
             log_file = info.get("log_file") or os.path.join(self.logs_dir, f"{role}.log")
             log_name = os.path.basename(log_file)
             log_stats = parsed_by_file.get(log_name, {})
             processes.append({
                 "role": role,
-                "tier": info.get("tier") or infer_process_tier(role),
+                "tier": bucket,
                 "pid": pid,
                 "alive": alive,
                 "status": "RUNNING" if alive else "DEAD",
@@ -424,7 +528,6 @@ class HealthService:
         feed_status_path = os.path.join(self.logs_dir, "feed_status.json")
         if os.path.exists(feed_status_path):
             try:
-                import json
                 with open(feed_status_path, "r", encoding="utf-8") as f:
                     raw_fh = json.load(f)
                 fh_date = datetime.fromtimestamp(float(raw_fh.get("timestamp") or 0.0), tz=IST).strftime("%Y-%m-%d")
@@ -439,16 +542,16 @@ class HealthService:
         )
 
         reasons: List[str] = []
-        if total_errors_today > 0 or dead_roles:
+        if unacked_errors > 0 or unacked_dead_roles:
             overall = "RED"
-            if total_errors_today > 0:
-                reasons.append(f"{total_errors_today} ERROR/CRITICAL log line(s) detected today ({today_str})")
-            if dead_roles:
-                reasons.append(f"{len(dead_roles)} registered process(es) DEAD: {', '.join(dead_roles)}")
-        elif total_warns_today > 0 or any_frozen or feed_stale:
+            if unacked_errors > 0:
+                reasons.append(f"{unacked_errors} unacknowledged ERROR log(s) detected ({today_str})")
+            if unacked_dead_roles:
+                reasons.append(f"{len(unacked_dead_roles)} registered process(es) DEAD: {', '.join(unacked_dead_roles)}")
+        elif unacked_warns > 0 or any_frozen or feed_stale:
             overall = "YELLOW"
-            if total_warns_today > 0:
-                reasons.append(f"{total_warns_today} WARN log line(s) detected today")
+            if unacked_warns > 0:
+                reasons.append(f"{unacked_warns} unacknowledged WARN log(s) detected")
             if feed_stale:
                 stale_cids = feed_health.get("stale_connections", []) if feed_health else []
                 reasons.append(f"FeedHandler reports stale WebSocket connection(s): {stale_cids}")
@@ -457,22 +560,31 @@ class HealthService:
                 reasons.append(f"Execution frozen for: {', '.join(frozen_modes) or 'ALL'}")
         else:
             overall = "GREEN"
-            reasons.append("All active processes healthy and zero errors logged today")
+            if ack_time and (total_errors_today > 0 or total_warns_today > 0 or dead_roles):
+                reasons.append(f"Alerts acknowledged at {ack_time} IST — no new issues since")
+            else:
+                reasons.append("All active processes healthy and zero errors logged today")
 
         recent_errors_sorted = sorted(recent_errors, key=lambda x: x.get("time", ""), reverse=True)[:15]
         infra = self._probe_ipc_and_shm(candle_manager_alive=alive_map.get("candle_manager", False))
 
         return {
             "date": today_str,
+            "tier": req_tier,
             "timestamp": datetime.now(tz=IST).strftime("%Y-%m-%d %H:%M:%S IST"),
             "overall_status": overall,
+            "acknowledged_at": ack_time or None,
             "reasons": reasons,
+            "tier_summaries": tier_stats,
             "summary": {
                 "registered_processes": len(processes),
                 "running_processes": sum(1 for p in processes if p["alive"]),
-                "dead_processes": len(dead_roles),
-                "today_errors": total_errors_today,
-                "today_warns": total_warns_today,
+                "dead_processes": len(unacked_dead_roles),
+                "total_dead_processes": len(dead_roles),
+                "today_errors": unacked_errors,
+                "today_warns": unacked_warns,
+                "raw_today_errors": total_errors_today,
+                "raw_today_warns": total_warns_today,
                 "log_files_count": len(log_file_summaries),
             },
             "freeze_state": freeze_state,
@@ -491,10 +603,14 @@ class HealthService:
         query: str = "",
         date_str: Optional[str] = None,
         limit: int = 300,
+        tier: str = "ALL",
     ) -> Dict[str, Any]:
-        """Return day-filtered log lines across a selected log file or all log files."""
+        """Return day-filtered log lines across a selected log file or Core/Strategy tier."""
         today_str = date_str or datetime.now(tz=IST).strftime("%Y-%m-%d")
         lvl_filter = (level or "ALL").strip().upper()
+        req_tier = (tier or "ALL").strip().upper()
+        if req_tier not in ("ALL", "CORE", "STRATEGY"):
+            req_tier = "ALL"
         q_lower = (query or "").strip().lower()
         max_rows = max(1, min(2000, int(limit or 300)))
 
@@ -509,7 +625,9 @@ class HealthService:
                     target_files.append(cand)
                     break
         else:
-            target_files = self._list_log_files()
+            for fpath in self._list_log_files():
+                if req_tier in ("ALL", infer_log_tier(os.path.basename(fpath))):
+                    target_files.append(fpath)
 
         all_entries: List[Dict[str, Any]] = []
         err_total = 0

@@ -93,9 +93,10 @@ class CandleManager:
         self.shm = create_or_attach_shm(name=self.shm_name, create=True)
         self.headers, self.candles = get_shm_views(self.shm)
 
-        # Initialize memory with zeros
+        # Initialize memory with zeros (and neutral 0.50 buy_share)
         self.headers[:] = 0
         self.candles[:] = 0
+        self.candles["buy_share"] = 0.5
 
         if self.manage_consumer_signals:
             reattached_pids = signal_shm_consumers(SHM_SIGNAL_REATTACH, pids_file=self.pids_file)
@@ -114,13 +115,18 @@ class CandleManager:
         self.current_bar_idx = np.full(NUM_SYMBOLS, -1, dtype=np.int32)
         self.current_min_idx = np.zeros(NUM_SYMBOLS, dtype=np.int32)
         self._has_recorded_vol = np.zeros(NUM_SYMBOLS, dtype=bool)
+        # Engine 4.0 Lee-Ready uptick/downtick money-flow accumulators (RAM-only)
+        self.last_ltp_sym = np.zeros(NUM_SYMBOLS, dtype=np.float64)
+        self.last_tick_sign_sym = np.ones(NUM_SYMBOLS, dtype=np.int8)
+        self.bar_buy_vol = np.zeros(NUM_SYMBOLS, dtype=np.float64)
+        self.bar_sell_vol = np.zeros(NUM_SYMBOLS, dtype=np.float64)
 
         # ZeroMQ Subscriber (only when enable_zmq is True)
         if self.enable_zmq:
             self.ctx = zmq.Context()
             self.sub = self.ctx.socket(zmq.SUB)
             self.sub.setsockopt(zmq.LINGER, 0)
-            self.sub.setsockopt(zmq.RCVHWM, 100000)
+            self.sub.setsockopt(zmq.RCVHWM, 200000)
             self.sub.setsockopt(zmq.SUBSCRIBE, b"TICK.EQ")
             self.sub.connect(self.sub_ipc)
         else:
@@ -155,7 +161,14 @@ class CandleManager:
             logger.warning(f"{self.universe_csv} not found. Generating default slot index.")
             symbols = [f"STOCK_{i}" for i in range(NUM_SYMBOLS)]
 
-        # Clamp/pad to NUM_SYMBOLS (221)
+        # Clamp/pad to NUM_SYMBOLS (221) with explicit mismatch warning (F2-04)
+        if len(symbols) > NUM_SYMBOLS:
+            logger.warning(
+                f"{self.universe_csv} contains {len(symbols)} symbols > SHM capacity {NUM_SYMBOLS}; "
+                f"truncating excess symbols."
+            )
+        elif os.path.exists(self.universe_csv) and len(symbols) == 0:
+            logger.error(f"{self.universe_csv} loaded 0 symbols! Equity SHM slots will be unmapped.")
         symbols = symbols[:NUM_SYMBOLS]
         while len(symbols) < NUM_SYMBOLS:
             symbols.append(f"RESERVED_{len(symbols)}")
@@ -244,7 +257,7 @@ class CandleManager:
         sec_in_min = sec_in_bar % 60
         return int(bar_idx), int(min_offset), int(sec_in_min)
 
-    def on_tick(self, token: str, ltp: float, vol: int, ts: float) -> None:
+    def on_tick(self, token: str, ltp: float, vol: int, ts: float, recv_ns: Optional[int] = None) -> None:
         """Process an underlying equity tick and update Shared Memory atomically."""
         sym_key = normalize_instrument_token(token)
         if sym_key not in self.symbol_to_index:
@@ -263,7 +276,7 @@ class CandleManager:
 
         # 1. Acquire Seqlock (odd sequence indicates write in progress)
         self.headers[idx]["sequence_id"] = seq + 1
-        self.headers[idx]["last_update_ns"] = time.time_ns()
+        self.headers[idx]["last_update_ns"] = int(recv_ns) if recv_ns else time.time_ns()
 
         # Compute delta volume since last received tick
         prev_v = int(self.prev_cum_vol[idx])
@@ -275,6 +288,16 @@ class CandleManager:
         if vol > 0 or not self._has_recorded_vol[idx]:
             self.prev_cum_vol[idx] = vol
             self._has_recorded_vol[idx] = True
+
+        # Lee-Ready tick-rule flow sign updated on every price movement
+        prev_p = float(self.last_ltp_sym[idx])
+        if prev_p > 0.0:
+            if ltp > prev_p:
+                self.last_tick_sign_sym[idx] = 1
+            elif ltp < prev_p:
+                self.last_tick_sign_sym[idx] = -1
+        self.last_ltp_sym[idx] = ltp
+        tick_sign = int(self.last_tick_sign_sym[idx])
 
         # Bar transition check
         active_bar = self.candles[idx, bar_idx]
@@ -298,10 +321,12 @@ class CandleManager:
                     self.prev_close[idx] = prev_b["close"]
                     prev_b["atr"] = float(self.atr14[idx])
 
-            # Reset new bar metrics
+            # Reset new bar metrics & Lee-Ready volume accumulators
             self.current_bar_idx[idx] = bar_idx
             self.bar_start_vol[idx] = vol
             self.vol_at_min_edges[idx, :] = 0
+            self.bar_buy_vol[idx] = 0.0
+            self.bar_sell_vol[idx] = 0.0
             active_bar["timestamp"] = int(ts)
             active_bar["open"] = ltp
             active_bar["high"] = ltp
@@ -315,7 +340,15 @@ class CandleManager:
             active_bar["close"] = ltp
             active_bar["volume"] += delta_vol
 
+        if delta_vol > 0:
+            if tick_sign > 0:
+                self.bar_buy_vol[idx] += float(delta_vol)
+            else:
+                self.bar_sell_vol[idx] += float(delta_vol)
+
         bar_vol = int(active_bar["volume"])
+        tot_flow = float(self.bar_buy_vol[idx] + self.bar_sell_vol[idx])
+        active_bar["buy_share"] = float(self.bar_buy_vol[idx] / tot_flow) if tot_flow > 0.0 else 0.5
 
         # Minute edge tracking & linear extrapolation (backfill skipped quiet minutes)
         if min_offset != self.current_min_idx[idx]:
@@ -430,11 +463,14 @@ class CandleManager:
             try:
                 topic, payload = self.sub.recv_multipart()
                 tick = unpack_message(payload)
+                recv_ts = tick.get("received_timestamp")
+                recv_ns = int(tick.get("recv_ns") or (int(float(recv_ts) * 1_000_000_000) if recv_ts else 0))
                 self.on_tick(
                     token=tick.get("token", ""),
                     ltp=float(tick.get("ltp", 0.0)),
                     vol=int(tick.get("volume", 0)),
-                    ts=float(tick.get("exchange_timestamp") or tick.get("received_timestamp") or time.time()),
+                    ts=float(tick.get("exchange_timestamp") or recv_ts or time.time()),
+                    recv_ns=recv_ns or None,
                 )
             except zmq.ZMQError:
                 break

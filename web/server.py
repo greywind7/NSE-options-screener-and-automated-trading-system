@@ -111,10 +111,12 @@ class AnalyticsWebServer:
         self.app.router.add_get("/api/sim/config", self.handle_sim_config)
         self.app.router.add_get("/api/sim/status", self.handle_sim_status)
         self.app.router.add_post("/api/sim/run", self.handle_sim_run)
+        self.app.router.add_post("/api/sim/multi_capital_day", self.handle_sim_multi_capital_day)
         self.app.router.add_get("/api/sim/results", self.handle_sim_results)
         self.app.router.add_get("/api/sim/runs", self.handle_sim_runs_list)
         self.app.router.add_get("/api/sim/run/{run_id}", self.handle_sim_run_detail)
         self.app.router.add_post("/api/sim/clear", self.handle_sim_clear)
+        self.app.router.add_post("/api/sim/cache/clear", self.handle_sim_cache_clear)
         self.app.router.add_get("/api/sim/batches", self.handle_sim_batches_list)
         self.app.router.add_post("/api/sim/batches", self.handle_sim_batches_create)
         self.app.router.add_get("/api/sim/batch/{batch_id}", self.handle_sim_batch_detail)
@@ -143,6 +145,8 @@ class AnalyticsWebServer:
         # 7. System Health & Log Inspector Routes
         self.app.router.add_get("/api/health/status", self.handle_health_status)
         self.app.router.add_get("/api/health/logs", self.handle_health_logs)
+        self.app.router.add_post("/api/health/ack", self.handle_health_ack)
+        self._ws_scan_lock = asyncio.Lock()
 
         # Lifecycle hooks
         self.app.on_startup.append(self.on_startup)
@@ -215,23 +219,24 @@ class AnalyticsWebServer:
         return ws
 
     async def _ws_broadcast_loop(self) -> None:
-        """Periodic broadcast of live telemetry to all connected WebSocket clients."""
+        """Periodic broadcast of live telemetry to all connected WebSocket clients (overlap-guarded)."""
         while True:
             try:
                 await asyncio.sleep(1.0)
-                if self.ws_clients:
-                    live_data = self.live_service.scan_live_journals(force=False)
-                    msg_text = json.dumps({"type": "LIVE_UPDATE", "payload": live_data})
-                    dead_clients = set()
-                    for ws in self.ws_clients:
-                        if not ws.closed:
-                            try:
-                                await ws.send_str(msg_text)
-                            except Exception:
+                if self.ws_clients and not self._ws_scan_lock.locked():
+                    async with self._ws_scan_lock:
+                        live_data = self.live_service.scan_live_journals(force=False)
+                        msg_text = json.dumps({"type": "LIVE_UPDATE", "payload": live_data})
+                        dead_clients = set()
+                        for ws in list(self.ws_clients):
+                            if not ws.closed:
+                                try:
+                                    await asyncio.wait_for(ws.send_str(msg_text), timeout=1.0)
+                                except Exception:
+                                    dead_clients.add(ws)
+                            else:
                                 dead_clients.add(ws)
-                        else:
-                            dead_clients.add(ws)
-                    self.ws_clients -= dead_clients
+                        self.ws_clients -= dead_clients
             except asyncio.CancelledError:
                 break
             except Exception:
@@ -277,6 +282,7 @@ class AnalyticsWebServer:
             "cached_date": self.simulation_service.cached_date,
             "last_run_time": round(self.simulation_service.last_run_time, 2),
             "has_results": self.simulation_service.latest_results is not None,
+            "multi_runs": self.simulation_service.latest_multi_runs,
             "error": self.simulation_service.latest_error,
             "server_boot_id": self.server_boot_id,
         })
@@ -333,16 +339,38 @@ class AnalyticsWebServer:
             "message": "Simulation launched in background worker.",
         })
 
+    async def handle_sim_multi_capital_day(self, request: web.Request) -> web.Response:
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        if self.simulation_service.is_running:
+            return web.json_response({"error": "Simulation already running"}, status=409)
+        self.simulation_service.is_running = True
+        self.simulation_service.latest_error = None
+        self.simulation_service.latest_results = None
+        self.simulation_service.latest_multi_runs = None
+        self.simulation_service.progress_status = "Launching multi-capital simulation..."
+
+        task = asyncio.create_task(self.simulation_service.run_multi_capital_day_job(body))
+        self.simulation_service._current_task = task
+        await asyncio.sleep(0)
+        return web.json_response({
+            "status": "started",
+            "message": "Multi-capital simulation launched in background worker.",
+        })
+
     async def handle_sim_results(self, request: web.Request) -> web.Response:
         if self.simulation_service.is_running:
             return web.json_response({
                 "status": "running",
                 "progress": self.simulation_service.progress_status,
             })
-        if self.simulation_service.latest_results:
+        if self.simulation_service.latest_results or self.simulation_service.latest_multi_runs:
             return web.json_response({
                 "status": "completed",
                 "results": self.simulation_service.latest_results,
+                "multi_runs": self.simulation_service.latest_multi_runs,
             })
         if self.simulation_service.latest_error:
             return web.json_response({
@@ -383,6 +411,17 @@ class AnalyticsWebServer:
         return web.json_response({
             "status": "cleared",
             "message": "All simulation queue runs, temporary files, and cached datasets cleared.",
+            "server_boot_id": self.server_boot_id,
+        })
+
+    async def handle_sim_cache_clear(self, request: web.Request) -> web.Response:
+        """Clear local persistent SimDiskCache (.dat/.idx.json) when scoring logic/baselines change."""
+        stats = self.simulation_service.clear_disk_cache()
+        return web.json_response({
+            "status": "cleared",
+            "message": "Local simulation disk cache cleared.",
+            "removed_files": stats.get("removed_files", 0),
+            "freed_bytes": stats.get("freed_bytes", 0),
             "server_boot_id": self.server_boot_id,
         })
 
@@ -670,11 +709,14 @@ class AnalyticsWebServer:
     # 7. System Health & Log Inspector Handlers
     async def handle_health_status(self, request: web.Request) -> web.Response:
         target_date = request.query.get("date") or None
-        return web.json_response(self.health_service.get_status(target_date=target_date))
+        tier = request.query.get("tier") or "ALL"
+        data = await self.health_service.aget_status(target_date=target_date, tier=tier)
+        return web.json_response(data)
 
     async def handle_health_logs(self, request: web.Request) -> web.Response:
         file_name = request.query.get("file") or None
         level = request.query.get("level") or "ALL"
+        tier = request.query.get("tier") or "ALL"
         query = request.query.get("q") or ""
         date_str = request.query.get("date") or None
         try:
@@ -688,8 +730,19 @@ class AnalyticsWebServer:
                 query=query,
                 date_str=date_str,
                 limit=limit,
+                tier=tier,
             )
         )
+
+    async def handle_health_ack(self, request: web.Request) -> web.Response:
+        """Acknowledge existing alerts/warnings/errors so status resets cleanly to GREEN."""
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        target_date = body.get("date") or request.query.get("date") or None
+        ack = self.health_service.acknowledge_alerts(target_date=target_date)
+        return web.json_response(ack)
 
     # Lifecycles
     async def on_startup(self, app: web.Application) -> None:

@@ -130,8 +130,15 @@ class HistoricalService:
             tot_brokerage += stats["brokerage"]
             tot_net += stats["net_pnl"]
 
+        for m_data in modes_dict.values():
+            m_tr_cnt = max(1, len(m_data["tracks"]))
+            m_sum = m_data["summary"]
+            m_sum["avg_track_gross_pnl"] = round(m_sum["gross_pnl"] / m_tr_cnt, 2)
+            m_sum["avg_track_net_pnl"] = round(m_sum["net_pnl"] / m_tr_cnt, 2)
+
         active_track_names = set(track for (mode, track) in trades_by_mode_track.keys())
         n_active = len(active_track_names) if active_track_names else 1
+        n_mode_track_entries = max(1, len(trades_by_mode_track))
 
         overall = {
             "trades": tot_trades,
@@ -142,10 +149,11 @@ class HistoricalService:
             "gross_pnl": round(tot_gross, 2),
             "brokerage": round(tot_brokerage, 2),
             "net_pnl": round(tot_net, 2),
-            "avg_track_gross_pnl": round(tot_gross / n_active, 2),
-            "avg_track_net_pnl": round(tot_net / n_active, 2),
+            "avg_track_gross_pnl": round(tot_gross / n_mode_track_entries, 2),
+            "avg_track_net_pnl": round(tot_net / n_mode_track_entries, 2),
             "raw_total_net": round(tot_net, 2),
             "active_tracks_count": n_active,
+            "mode_track_entries_count": n_mode_track_entries,
         }
 
         res = {

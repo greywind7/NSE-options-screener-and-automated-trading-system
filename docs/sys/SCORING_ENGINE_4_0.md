@@ -128,11 +128,11 @@ flowchart LR
 
 #### Step 1: Total Profit Hurdle Needed on the Option ($H_{\text{eff}}$)
 Every option entry immediately starts slightly behind because of three real costs:
-$$H_{\text{eff}} = \max\Big(0.015,\;\; \underbrace{\text{Spread\%}}_{\frac{\text{Ask} - \text{Bid}}{\text{Ask}}} + \underbrace{0.0024}_{\text{NSE STT + GST wall}} + \underbrace{h_{\text{margin}}}_{0.012\;(1.2\%\text{ edge})} + \underbrace{\frac{|\min(0,\theta_{\text{daily}})| \cdot (\tau_{\text{hold}} / 22500)}{P_{\text{ask}}}}_{\text{Theta decay over }600\text{s hold}}\Big)$$
-- *In plain English*: You immediately lose the bid-ask spread when buying at Ask and selling at Bid, plus `~0.24%` in NSE/brokerage sell taxes (roughly `₹47 + 0.23% * sell * 1.18`), plus `1.2%` minimum real edge (`DYN_ATR_TIGHT`), plus whatever option value melts from time decay ($\theta$) during an average `10`-minute (`600s` out of a `22,500s` 6.25h NSE day) trade. Floor = `1.5%`.
+$$H_{\text{eff}} = \max\Big(0.015,\;\; \underbrace{\text{Spread\%}}_{\frac{\text{Ask} - \text{Bid}}{\text{Ask}}} + \underbrace{0.0024}_{\text{NSE STT + GST wall}} + \underbrace{h_{\text{margin}}}_{0.020\;(2.0\%\text{ edge})} + \underbrace{\frac{|\min(0,\theta_{\text{daily}})| \cdot (\tau_{\text{hold}} / 22500)}{P_{\text{ask}}}}_{\text{Theta decay over }600\text{s hold}}\Big)$$
+- *In plain English*: You immediately lose the bid-ask spread when buying at Ask and selling at Bid, plus `~0.24%` in NSE/brokerage sell taxes (roughly `₹47 + 0.23% * sell * 1.18`), plus `2.0%` minimum real edge (`DYN_ATR_TIGHT`), plus whatever option value melts from time decay ($\theta$) during an average `10`-minute (`600s` out of a `22,500s` 6.25h NSE day) trade. Floor = `1.5%`.
 
 #### Step 2: How Much Does This Option Move When the Stock Moves? (Leverage $\Omega$ & Convexity $\Lambda_\Gamma$)
-Let stock price be $S$ (`spot`), option Ask price be $P_{\text{ask}}$, option $\Delta \ge 0$, $\Gamma \ge 0$, and suppose a real breakout carries the stock by $dS = S \cdot (m \cdot \text{ATR\%})$ where $m = 1.25$ (`DYN_ATR_TIGHT`: breakouts extend `~1.25×` 5m ATR):
+Let stock price be $S$ (`spot`), option Ask price be $P_{\text{ask}}$, option $\Delta \ge 0$, $\Gamma \ge 0$, and suppose a real breakout carries the stock by $dS = S \cdot (m \cdot \text{ATR\%})$ where $m = 1.00$ (`DYN_ATR_TIGHT`: breakouts extend `~1.00×` 5m ATR):
 $$\Omega = \frac{S \cdot |\Delta|}{P_{\text{ask}}} \quad \text{(Option Leverage Factor: if }\Omega = 15,\text{ a }+1\%\text{ stock move lifts the option }+15\%\text{)}$$
 $$\Lambda_\Gamma = \frac{S^2 \cdot \Gamma}{P_{\text{ask}}} \quad \text{(Gamma Boost: extra acceleration as Delta grows mid-move)}$$
 By second-order Taylor expansion of option return $\frac{dP}{P_{\text{ask}}}$:
@@ -146,13 +146,13 @@ $$\frac{dP}{P_{\text{ask}}} = \Omega \cdot x + \frac{1}{2} \Lambda_\Gamma \cdot 
   *(If quote lacks valid spot/ask or $|\Delta| \le 0.05$, fails safe to static `0.0025`.)*
 
 #### Step 4: Plain-English Worked Example (Why One Number Fits All Expiries!)
-- **Cheap `3-DTE` Option**: Stock $S = ₹1000$, Option $P_{\text{ask}} = ₹14$, $|\Delta| = 0.50$, $\text{Spread\%} = 1.4\%$, $\text{Total hurdle } H_{\text{eff}} \approx 3.0\%$.
+- **Cheap `3-DTE` Option**: Stock $S = ₹1000$, Option $P_{\text{ask}} = ₹14$, $|\Delta| = 0.50$, $\text{Spread\%} = 1.4\%$, $\text{Total hurdle } H_{\text{eff}} \approx 3.64\%$.
   - Option leverage $\Omega = (1000 \times 0.50) / 14 = \mathbf{35.7}$.
-  - Required stock $\text{ATR}_{\min} \approx 0.030 / (1.25 \times 35.7) = \mathbf{0.067\%} \to \text{clamped to } \mathbf{0.10\%}$.
+  - Required stock $\text{ATR}_{\min} \approx 0.0364 / (1.00 \times 35.7) = \mathbf{0.102\%}$.
   - *Meaning*: Cheap near-expiry options multiply small stock moves fast, so `0.15%–0.20%` ATR stocks pass easily!
-- **Expensive `28-DTE` Option**: Stock $S = ₹1000$, Option $P_{\text{ask}} = ₹45$, $|\Delta| = 0.50$, $\text{Spread\%} = 1.4\%$, $\text{Total hurdle } H_{\text{eff}} \approx 3.0\%$.
+- **Expensive `28-DTE` Option**: Stock $S = ₹1000$, Option $P_{\text{ask}} = ₹45$, $|\Delta| = 0.50$, $\text{Spread\%} = 1.4\%$, $\text{Total hurdle } H_{\text{eff}} \approx 3.64\%$.
   - Option leverage $\Omega = (1000 \times 0.50) / 45 = \mathbf{11.1}$.
-  - Required stock $\text{ATR}_{\min} \approx 0.030 / (1.25 \times 11.1) = \mathbf{0.216\%}$ *(and if wide spread `2.2%`, $\text{ATR}_{\min} \approx \mathbf{0.27\%}$)*.
+  - Required stock $\text{ATR}_{\min} \approx 0.0364 / (1.00 \times 11.1) = \mathbf{0.328\%}$ *(and if wide spread `2.2%`, $\text{ATR}_{\min} \approx \mathbf{0.400\%}$)*.
   - *Meaning*: Expensive far-expiry options move sluggishly, so weak `0.16%` ATR stocks get automatically blocked!
 
 ---
@@ -194,8 +194,8 @@ $$\frac{dP}{P_{\text{ask}}} = \Omega \cdot x + \frac{1}{2} \Lambda_\Gamma \cdot 
   "dynamic_atr_gate": {
     "enabled": true,
     "mode": "DYN_ATR_TIGHT",
-    "h_margin": 0.012,
-    "m_mult": 1.25,
+    "h_margin": 0.020,
+    "m_mult": 1.00,
     "hold_sec": 600.0,
     "atr_min_floor": 0.0010,
     "atr_min_cap": 0.0045

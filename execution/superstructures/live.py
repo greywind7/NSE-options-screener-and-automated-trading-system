@@ -120,6 +120,8 @@ class LiveSuperstructure(BaseSuperstructure):
             starting_capital=initial_capital,
             strategy_cfg=strategy_cfg,
         )
+        # Enforce hard daily loss circuit breaker in live execution regardless of global risk config
+        self.risk_mgr.enable_circuit_breaker = True
 
         live_cfg = self._cfg.get_execution_mode_config("live")
         root_exec_cfg = self._cfg.execution.get("execution", {})
@@ -161,11 +163,17 @@ class LiveSuperstructure(BaseSuperstructure):
 
         self.access_token = access_token or os.environ.get("GROWW_ACCESS_TOKEN") or os.environ.get("GROWW_API_KEY") or self._cfg.get_groww_api_key()
         self.api_key = api_key or os.environ.get("GROWW_API_KEY")
-        self.output_csv = output_csv
+        if output_csv == "logs/trade_journals/live_trades.csv" and len(tracks) == 1:
+            self.output_csv = f"logs/trade_journals/live_trades_{tracks[0]}.csv"
+        else:
+            self.output_csv = output_csv
         if state_file:
             self.state_file = state_file
         elif output_csv == "logs/trade_journals/live_trades.csv":
-            self.state_file = os.path.join("logs", "live_positions_state.json")
+            if len(tracks) == 1:
+                self.state_file = os.path.join("logs", f"live_positions_state_{tracks[0]}.json")
+            else:
+                self.state_file = os.path.join("logs", "live_positions_state.json")
         else:
             self.state_file = os.path.join(os.path.dirname(os.path.abspath(self.output_csv)), "live_positions_state.json")
         self.brokerage_per_order = eff_brok
@@ -199,6 +207,12 @@ class LiveSuperstructure(BaseSuperstructure):
                 _logger.info("Successfully initialized GrowwAPI SDK client.")
             except Exception as e:
                 _logger.warning(f"Failed to initialize GrowwAPI client: {e}")
+
+        if self.live_confirmed and self.groww_client is None:
+            raise RuntimeError(
+                "LiveSuperstructure initialized with live_confirmed=True but GrowwAPI client "
+                "could not be initialized (missing growwapi SDK or invalid/missing access_token)."
+            )
 
         # In-memory orders and positions tracking
         self.orders: Dict[str, Dict[str, Any]] = {}
@@ -365,6 +379,14 @@ class LiveSuperstructure(BaseSuperstructure):
         except Exception:
             pass
 
+    @staticmethod
+    def _round_nse_tick(price: float) -> float:
+        """Round price to nearest NSE 0.05 tick increment."""
+        val = float(price or 0.0)
+        if val <= 0.0:
+            return 0.0
+        return max(0.05, round(round(val / 0.05) * 0.05, 2))
+
     def _resolve_timed_out_order(
         self,
         ref_id: str,
@@ -398,9 +420,37 @@ class LiveSuperstructure(BaseSuperstructure):
 
     def submit_order(self, request: OrderRequest) -> None:
         """
-        ExecutionContext interface implementation: routes OrderRequest to Groww broker.
+        ExecutionContext interface implementation: routes BUY/SELL/MODIFY OrderRequest to Groww broker.
         Dispatches result directly to calling track's on_order_result.
         """
+        if request.transaction_type == "MODIFY":
+            t0_ns = time.time_ns()
+            res_dict = self.update_stop_loss(
+                symbol=request.symbol,
+                instrument_token=request.instrument_token,
+                new_stop_loss_price=request.trigger_price,
+            )
+            t1_ns = time.time_ns()
+            b_rtt_ms = (t1_ns - t0_ns) / 1_000_000.0
+            self._record_latency_sample(request, internal_exec_ns=t0_ns, broker_rtt_ms=b_rtt_ms)
+            status = "FILLED" if res_dict.get("status") in ("SUCCESS", "FILLED", "COMPLETE") else "REJECTED"
+            new_sl = float(res_dict.get("new_sl") or request.trigger_price)
+            res = OrderResult(
+                order_id=request.order_id,
+                status=status,
+                fill_price=new_sl if status == "FILLED" else 0.0,
+                fill_quantity=request.quantity if status == "FILLED" else 0,
+                fill_timestamp=time.time(),
+                error_message=str(res_dict.get("reason") or res_dict.get("error") or ""),
+                submitted_ns=t0_ns,
+                broker_rtt_ms=round(b_rtt_ms, 3),
+            )
+            track = self.tracks.get(request.track)
+            if track:
+                track.on_order_result(res)
+            return
+
+        t0_ns = time.time_ns()
         res_dict = self.place_order(
             symbol=request.symbol,
             instrument_token=request.instrument_token,
@@ -411,6 +461,9 @@ class LiveSuperstructure(BaseSuperstructure):
             trigger_price=request.trigger_price,
             tag=request.track,
         )
+        t1_ns = time.time_ns()
+        b_rtt_ms = (t1_ns - t0_ns) / 1_000_000.0
+        self._record_latency_sample(request, internal_exec_ns=t0_ns, broker_rtt_ms=b_rtt_ms)
 
         status = "FILLED" if res_dict.get("status") in ("FILLED", "COMPLETE", "SUCCESS") else "REJECTED"
         fill_price = float(res_dict.get("price") or res_dict.get("fill_price") or request.price)
@@ -423,6 +476,8 @@ class LiveSuperstructure(BaseSuperstructure):
             fill_quantity=fill_qty,
             fill_timestamp=time.time(),
             error_message=str(res_dict.get("error", "")),
+            submitted_ns=t0_ns,
+            broker_rtt_ms=round(b_rtt_ms, 3),
         )
 
         track = self.tracks.get(request.track)
@@ -624,7 +679,9 @@ class LiveSuperstructure(BaseSuperstructure):
 
         pos_key = f"{symbol}_{instrument_token}"
         exec_price = ask if (trans_type == "BUY" and ask > 0) else (bid if (trans_type == "SELL" and bid > 0) else (ltp if ltp > 0 else ref_price))
-        sl_price = stop_loss_price or round(exec_price * (1.0 - (self.option_sl_pct / 100.0)), 2)
+        sl_price = self._round_nse_tick(stop_loss_price or (exec_price * (1.0 - (self.option_sl_pct / 100.0))))
+        limit_px = self._round_nse_tick(ref_price) if order_type.upper() == "LIMIT" else 0.0
+        trig_px = self._round_nse_tick(float(trigger_price)) if "SL" in order_type.upper() else 0.0
 
         # Place Entry / Exit Order via GrowwAPI Client Object
         resp = None
@@ -638,8 +695,8 @@ class LiveSuperstructure(BaseSuperstructure):
                 product=prod_val,
                 order_type=ot_val,
                 transaction_type=tt_val,
-                price=ref_price if order_type.upper() == "LIMIT" else 0.0,
-                trigger_price=float(trigger_price) if "SL" in order_type.upper() else 0.0,
+                price=limit_px,
+                trigger_price=trig_px,
                 order_reference_id=ref_id,
             )
         except Exception as e:
@@ -766,6 +823,34 @@ class LiveSuperstructure(BaseSuperstructure):
                     pos_key=pos_key,
                 )
                 sl_order_id = sl_res.get("order_id", "")
+                if self.live_confirmed and self.groww_client is not None and (sl_res.get("status") not in ("SUCCESS", "success") or not sl_order_id):
+                    _logger.critical(
+                        f"CRITICAL: Resting SL order placement failed after retries for {symbol} ({instrument_token}): "
+                        f"{sl_res.get('error', 'unknown')}. Triggering emergency MARKET square-off."
+                    )
+                    sq_res = self.place_order(
+                        symbol=symbol,
+                        instrument_token=instrument_token,
+                        quantity=quantity,
+                        transaction_type="SELL",
+                        order_type="MARKET",
+                        price=0.0,
+                        tag="EMERGENCY_NO_SL_SQUAREOFF",
+                        market_quote=q,
+                    )
+                    return {
+                        "order_id": groww_order_id,
+                        "symbol": symbol,
+                        "instrument_token": instrument_token,
+                        "quantity": quantity,
+                        "status": "EMERGENCY_SQUARED_OFF_NO_SL",
+                        "api_status": api_status,
+                        "sl_order_id": "",
+                        "stop_loss_price": sl_price,
+                        "price": exec_price,
+                        "squareoff_order_id": sq_res.get("order_id", ""),
+                        "error": f"Resting SL failed ({sl_res.get('error', '')}); emergency square-off executed",
+                    }
 
             return {
                 "order_id": groww_order_id,
@@ -911,8 +996,8 @@ class LiveSuperstructure(BaseSuperstructure):
         instrument_token: str,
         new_stop_loss_price: float,
     ) -> Dict[str, Any]:
-        """Ratchet trailing stop-loss price, enforcing broker 25-mod limit with cancel/replace."""
-        new_sl = round(float(new_stop_loss_price), 2)
+        """Ratchet trailing stop-loss price (rounded to 0.05 NSE tick), enforcing broker 25-mod limit with cancel/replace."""
+        new_sl = round(round(float(new_stop_loss_price) / 0.05) * 0.05, 2)
         if new_sl <= 0:
             return {"status": "SKIPPED", "reason": "Invalid stop-loss price <= 0"}
 
@@ -956,7 +1041,7 @@ class LiveSuperstructure(BaseSuperstructure):
                 self._save_positions_state_under_lock()
             return {"status": "SUCCESS", "action": "CANCEL_AND_REPLACE", "new_order_id": fresh_id, "new_sl": new_sl}
 
-        mod_res = self.modify_order(order_id=sl_order_id, trigger_price=new_sl, price=round(new_sl * 0.98, 2), order_type="SL")
+        mod_res = self.modify_order(order_id=sl_order_id, trigger_price=new_sl, price=self._round_nse_tick(new_sl * 0.98), order_type="SL")
         mod_err = str(mod_res.get("error", "")).lower()
         if mod_res.get("status") == "ERROR" and any(w in mod_err for w in ("modification", "limit", "max", "exceed")):
             _logger.warning(f"Reactive cancel & replace triggered: {mod_err}")
@@ -990,8 +1075,9 @@ class LiveSuperstructure(BaseSuperstructure):
         trigger_price: float,
         pos_key: str = "",
     ) -> Dict[str, Any]:
-        """Place fresh resting Stop-Loss order at broker."""
-        sl_limit_price = round(trigger_price * 0.98, 2)
+        """Place fresh resting Stop-Loss order at broker (NSE 0.05 tick rounded, up to 3 attempts)."""
+        trig_px = self._round_nse_tick(trigger_price)
+        sl_limit_price = self._round_nse_tick(trig_px * 0.98)
         now_ts = time.time()
         sl_ref_id = f"REF-SL-{int(now_ts * 1000)}"
 
@@ -1006,7 +1092,7 @@ class LiveSuperstructure(BaseSuperstructure):
                 "transaction_type": "SELL",
                 "order_type": "SL",
                 "price": sl_limit_price,
-                "trigger_price": trigger_price,
+                "trigger_price": trig_px,
                 "status": "OPEN",
                 "submitted_at": now_ts,
                 "tag": "STOP_LOSS",
@@ -1019,49 +1105,56 @@ class LiveSuperstructure(BaseSuperstructure):
                 self._save_positions_state_under_lock()
             return {"status": "SUCCESS", "order_id": fresh_id, "simulated": True}
 
-        try:
-            trading_sym = instrument_token.split("|")[-1] if "|" in instrument_token else symbol
-            seg_val = getattr(self.groww_client, "SEGMENT_FNO", "FNO") if ("CE" in symbol or "PE" in symbol or "_FO" in instrument_token) else getattr(self.groww_client, "SEGMENT_CASH", "CASH")
-            sl_resp = self.groww_client.place_order(
-                trading_symbol=trading_sym,
-                quantity=int(quantity),
-                validity=getattr(self.groww_client, "VALIDITY_DAY", "DAY"),
-                exchange=getattr(self.groww_client, "EXCHANGE_NSE", "NSE"),
-                segment=seg_val,
-                product=getattr(self.groww_client, "PRODUCT_MIS", "MIS"),
-                order_type=getattr(self.groww_client, "ORDER_TYPE_STOP_LOSS", "SL"),
-                transaction_type=getattr(self.groww_client, "TRANSACTION_TYPE_SELL", "SELL"),
-                price=sl_limit_price,
-                trigger_price=trigger_price,
-                order_reference_id=sl_ref_id,
-            )
-            if sl_resp and (sl_resp.get("status") in ("SUCCESS", "success") or "payload" in sl_resp or "groww_order_id" in sl_resp):
-                sl_data = sl_resp.get("payload") or sl_resp.get("data") or sl_resp
-                fresh_id = str(sl_data.get("groww_order_id") or sl_data.get("order_id") or sl_ref_id)
-                sl_order_rec = {
-                    "order_id": fresh_id,
-                    "reference_id": sl_ref_id,
-                    "symbol": symbol,
-                    "instrument_token": instrument_token,
-                    "quantity": quantity,
-                    "transaction_type": "SELL",
-                    "order_type": "SL",
-                    "price": sl_limit_price,
-                    "trigger_price": trigger_price,
-                    "status": "OPEN",
-                    "submitted_at": now_ts,
-                    "tag": "STOP_LOSS",
-                }
-                with self._lock:
-                    self.orders[fresh_id] = sl_order_rec
-                    self.active_orders[fresh_id] = sl_order_rec
-                    if pos_key and pos_key in self.positions:
-                        self.positions[pos_key]["sl_order_id"] = fresh_id
-                    self._save_positions_state_under_lock()
-                return {"status": "SUCCESS", "order_id": fresh_id, "broker_response": sl_resp}
-            return {"status": "ERROR", "error": f"Failed to place SL order: {sl_resp}"}
-        except Exception as e:
-            return {"status": "ERROR", "error": str(e)}
+        trading_sym = instrument_token.split("|")[-1] if "|" in instrument_token else symbol
+        seg_val = getattr(self.groww_client, "SEGMENT_FNO", "FNO") if ("CE" in symbol or "PE" in symbol or "_FO" in instrument_token) else getattr(self.groww_client, "SEGMENT_CASH", "CASH")
+        last_err = "Unknown resting SL error"
+        for attempt in range(3):
+            attempt_ref = f"{sl_ref_id}-{attempt + 1}" if attempt > 0 else sl_ref_id
+            try:
+                sl_resp = self.groww_client.place_order(
+                    trading_symbol=trading_sym,
+                    quantity=int(quantity),
+                    validity=getattr(self.groww_client, "VALIDITY_DAY", "DAY"),
+                    exchange=getattr(self.groww_client, "EXCHANGE_NSE", "NSE"),
+                    segment=seg_val,
+                    product=getattr(self.groww_client, "PRODUCT_MIS", "MIS"),
+                    order_type=getattr(self.groww_client, "ORDER_TYPE_STOP_LOSS", "SL"),
+                    transaction_type=getattr(self.groww_client, "TRANSACTION_TYPE_SELL", "SELL"),
+                    price=sl_limit_price,
+                    trigger_price=trig_px,
+                    order_reference_id=attempt_ref,
+                )
+                if sl_resp and (sl_resp.get("status") in ("SUCCESS", "success") or "payload" in sl_resp or "groww_order_id" in sl_resp):
+                    sl_data = sl_resp.get("payload") or sl_resp.get("data") or sl_resp
+                    fresh_id = str(sl_data.get("groww_order_id") or sl_data.get("order_id") or attempt_ref)
+                    sl_order_rec = {
+                        "order_id": fresh_id,
+                        "reference_id": attempt_ref,
+                        "symbol": symbol,
+                        "instrument_token": instrument_token,
+                        "quantity": quantity,
+                        "transaction_type": "SELL",
+                        "order_type": "SL",
+                        "price": sl_limit_price,
+                        "trigger_price": trig_px,
+                        "status": "OPEN",
+                        "submitted_at": now_ts,
+                        "tag": "STOP_LOSS",
+                    }
+                    with self._lock:
+                        self.orders[fresh_id] = sl_order_rec
+                        self.active_orders[fresh_id] = sl_order_rec
+                        if pos_key and pos_key in self.positions:
+                            self.positions[pos_key]["sl_order_id"] = fresh_id
+                        self._save_positions_state_under_lock()
+                    return {"status": "SUCCESS", "order_id": fresh_id, "broker_response": sl_resp}
+                last_err = f"Failed to place SL order: {sl_resp}"
+            except Exception as e:
+                last_err = str(e)
+            if attempt < 2:
+                time.sleep(0.1)
+
+        return {"status": "ERROR", "error": last_err}
 
     def modify_order(
         self,
@@ -1074,13 +1167,15 @@ class LiveSuperstructure(BaseSuperstructure):
         disclosed_quantity: int = 0,
     ) -> Dict[str, Any]:
         """Modify open order parameters using GrowwAPI client object."""
+        rounded_price = self._round_nse_tick(price) if (price is not None and float(price) > 0) else price
+        rounded_trig = self._round_nse_tick(trigger_price) if (trigger_price is not None and float(trigger_price) > 0) else trigger_price
         with self._lock:
             if order_id in self.orders:
                 ord_rec = self.orders[order_id]
-                if price is not None:
-                    ord_rec["price"] = price
-                if trigger_price is not None:
-                    ord_rec["trigger_price"] = trigger_price
+                if rounded_price is not None:
+                    ord_rec["price"] = rounded_price
+                if rounded_trig is not None:
+                    ord_rec["trigger_price"] = rounded_trig
                 if quantity is not None:
                     ord_rec["quantity"] = quantity
                 ord_rec["order_type"] = order_type
@@ -1098,8 +1193,8 @@ class LiveSuperstructure(BaseSuperstructure):
                 groww_order_id=order_id,
                 segment=seg_val,
                 order_type=ot_val,
-                price=float(price or 0.0),
-                trigger_price=float(trigger_price or 0.0),
+                price=float(rounded_price or 0.0),
+                trigger_price=float(rounded_trig or 0.0),
                 quantity=int(quantity) if quantity else None,
                 validity=getattr(self.groww_client, f"VALIDITY_{validity.upper()}", getattr(self.groww_client, "VALIDITY_DAY", "DAY")),
             )

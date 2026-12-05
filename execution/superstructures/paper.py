@@ -47,9 +47,11 @@ class PaperSuperstructure(BaseSuperstructure):
         )
 
     def submit_order(self, request: OrderRequest) -> None:
-        """Instantaneous simulated fill."""
+        """Instantaneous simulated fill with live latency profiling."""
         fill_price = request.price
         fill_qty = request.quantity
+        done_ns = time.time_ns()
+        self._record_latency_sample(request, internal_exec_ns=done_ns, broker_rtt_ms=0.0)
 
         result = OrderResult(
             order_id=request.order_id,
@@ -57,6 +59,7 @@ class PaperSuperstructure(BaseSuperstructure):
             fill_price=fill_price,
             fill_quantity=fill_qty,
             fill_timestamp=time.time(),
+            submitted_ns=done_ns,
         )
 
         track = self.tracks.get(request.track)
