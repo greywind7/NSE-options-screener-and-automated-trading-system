@@ -1,10 +1,10 @@
 # Low-Level Design (LLD) Specification 2.0: Modular Distributed Trading Engine
 
 > **Document Type**: Low-Level Engineering & Implementation Specification  
-> **Version**: 2.1 (Distributed Multi-Process, Core-Decoupled RMS, Scoring Engine 3.1 & Sim Disk Cache)  
-> **Status**: Active Implementation Specification  
+> **Version**: 2.2 (Scoring Engine 4.0 Money-Flow + Deferred RMS Dynamic Greeks ATR, Snapshot-Only Greeks, UI/Sim/Latency Upgrades)  
+> **Status**: Active Implementation Specification (`IMPLEMENTATION_MANIFEST_4_0.md`)  
 > **Master HLD**: [`HIGH_LEVEL_DESIGN_2_0.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/sys/HIGH_LEVEL_DESIGN_2_0.md)  
-> **Signal & Track Specs**: [`SCORING_ENGINE_3_1.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/sys/SCORING_ENGINE_3_1.md) | [`EXECUTION_TRACKS.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/sys/EXECUTION_TRACKS.md) | [`WEB_VIEW_FLOW.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/sys/WEB_VIEW_FLOW.md)  
+> **Signal & Track Specs**: [`SCORING_ENGINE_4_0.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/sys/SCORING_ENGINE_4_0.md) *(Supersedes [`2026-12-02_SCORING_ENGINE_3_1.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/archive/audits_and_architecture/2026-12-02_SCORING_ENGINE_3_1.md))* | [`EXECUTION_TRACKS.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/sys/EXECUTION_TRACKS.md) | [`WEB_VIEW_FLOW.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/sys/WEB_VIEW_FLOW.md)  
 > **Last Updated**: 2026-11-28 | **Archived ADRs / Audits**: [`2026-11-28_ADR_SPEC_2_0.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/archive/audits_and_architecture/2026-11-28_ADR_SPEC_2_0.md), [`2026-11-25_SYSTEM_AUDIT_2_0.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/archive/audits_and_architecture/2026-11-25_SYSTEM_AUDIT_2_0.md)
 
 ---
@@ -35,7 +35,7 @@ flowchart TD
     end
 
     subgraph SignalRisk ["Signal & Risk Tier"]
-        SHM -->|"Microsecond Spin-Loop (< 2 us)"| ScoringEng["Scoring Engine 3.1 Process"]
+        SHM -->|"Microsecond Spin-Loop (< 2 us)"| ScoringEng["Scoring Engine 4.0 Process"]
         ScoringEng -->|"PUB: scoring_alerts_pub.ipc"| ZMQ_ALERTS[("ZeroMQ Alerts PUB/SUB")]
 
         ZMQ_ALERTS --> RMS["Core RMS & Option Resolver Process"]
@@ -500,8 +500,8 @@ class QuotesBroker:
 
 ---
 
-### 4.4 Scoring Engine 3.1 (`strategies/momentum/scoring_engine.py`)
-- **Objective**: Sub-microsecond spin-loop scanning `shm_ohlc_221` for all 221 symbols, applying early exits, evaluating Flag Breakouts (50% retracement guard) and Pure 3-Candle Impulses, and pushing sorted actionable candidates to RMS.
+### 4.4 Scoring Engine 4.0 (`strategies/momentum/scoring_engine.py`, superseding `3.1`)
+- **Objective**: Sub-microsecond spin-loop scanning `shm_ohlc_221` (extended with Lee-Ready `buy_volume`/`sell_volume` or scaled uptick flow) across `221` symbols, evaluating **Money-Flow Effort-vs-Result (`ER`)** (`rVOL >= 2.5x`, `flow_share >= 0.58/0.60`, `effort_res >= 1.10/1.25`, `CLV >= 0.55`, `RoV >= 1.5x`, `15s` dwell, `0.40%` 3-bar expansion) **with ZERO equity ATR cutoff**, and pushing `SetupAlert` candidates to `RMSService` (while retaining `scoring_mode = "e10"` [`3.1`](file:///Users/yorha/Documents/Trading%20Stuff/docs/archive/audits_and_architecture/2026-12-02_SCORING_ENGINE_3_1.md) toggleable for baseline comparisons). Full equations in [`SCORING_ENGINE_4_0.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/sys/SCORING_ENGINE_4_0.md).
 
 ```mermaid
 flowchart TD
@@ -625,17 +625,17 @@ def check_flag_breakout(shm_reader, symbol: str, current_candle) -> Optional[dic
 
 ---
 
-### 4.5 RMS & Option Resolver (`core/rms/rms_service.py`)
-- **Objective**: Decoupled Core-tier service subscribing to `scoring_alerts_pub.ipc`, resolving `ITM2`/`ITM1`/`ATM`/`OTM1`/`OTM2` option contracts, enforcing spread/ATR/daily-cap gates against `QuotesBroker`, and publishing qualified `ActionableOpportunity` packets on `OPP.<strategy_id>.<symbol>`.
+### 4.5 RMS, Snapshot Greeks & Deferred Dynamic `ATR_min` Gate (`core/rms/rms_service.py`)
+- **Objective**: Decoupled Core-tier service subscribing to `scoring_alerts_pub.ipc`, resolving `ITM2`/`ITM1`/`ATM`/`OTM1`/`OTM2` option contracts against `QuotesBroker`, enforcing spread + **per-option Dynamic Greeks `ATR_min`** + daily-cap gates, and publishing qualified `ActionableOpportunity` packets (including per-strike resolved contracts!) on `OPP.<strategy_id>.<symbol>` for both execution tracks and Web UI Alerts.
 - **Workflow**:
-  1. Subscribes to `scoring_alerts_pub.ipc` (`SetupAlert`) and enforces `max_alerts_per_symbol_per_day = 3` (`E10_W3_CAP3`).
-  2. Resolves strikes (`ITM2`, `ITM1`, `ATM`, `OTM1`, `OTM2`) using `data/manifest/subscription_manifest.json` and configured strike intervals (`get_strike_step`).
-  3. Queries `QuotesBroker` snapshot (`GET_QUOTES` over `ipc:///tmp/quotes_router.ipc`) via MessagePack.
-  4. **Spread & ATR-Move Gating (`passes_spread_gate`, `passes_atr_spread_gate`)**:
-     - Rejects strikes missing valid `bid > 0` / `ask > 0` (zero synthetic quote fallback).
+  1. Subscribes to `scoring_alerts_pub.ipc` (`SetupAlert`) and enforces `max_alerts_per_symbol_per_day = 3` (persisted across mid-day restarts).
+  2. Resolves strikes (`ITM2..OTM2`) using `data/manifest/subscription_manifest.json` and configured strike intervals (`get_strike_step`), plus Thursday post-15:30 expiry tag rollover safeguard.
+  3. Queries `QuotesBroker` snapshot (`GET_QUOTES` / `GET_SNAPSHOT` over `ipc:///tmp/quotes_router.ipc`) via MessagePack **including `delta`, `gamma`, `theta`, `vega`, `iv`, `oi`** *(Note: `XPUB` streaming `QUOTE.*` omits Greeks so execution tracks pay zero extra bandwidth!)*.
+  4. **Spread & Deferred Dynamic Greeks `ATR_min` Gating (`passes_spread_gate`, `solve_dynamic_atr_min`, `passes_atr_spread_gate`)**:
+     - Rejects strikes missing valid `bid > 0` / `ask > 0` (`no liquid strikes` logged as `INFO`, not `WARN`).
      - Enforces $\text{Spread\%} = \frac{\text{Ask} - \text{Bid}}{\text{Ask}} \le 3.0\%$ (`max_spread_pct = 0.03`).
-     - Enforces ATR-to-spread edge check (`atr_spread_gate_mult = 2.0`): rejects contracts whose ask-bid rupees exceed expected half-ATR move tolerance.
-  5. **Publishing**: Broadcasts validated `ActionableOpportunity` to `ipc:///tmp/rms_strike_pub.ipc` (`OPP.<strategy_id>.<symbol>`).
+     - Computes per-option break-even `ATR_min` via quadratic Leverage + Gamma + Theta hurdle (`DYN_ATR_TIGHT`: $h_{\text{margin}} = 0.012, m = 1.25$) and rejects only contracts where `stock_atr_pct < atr_min` (with strict date-gated `compute_assumed_delta` fallback reserved *only* for pre-Greeks historical simulation dates `< 2026-11-30`).
+  5. **Publishing**: Broadcasts validated `ActionableOpportunity` to `ipc:///tmp/rms_strike_pub.ipc` (`OPP.<strategy_id>.<symbol>`) and `logs/alerts/opportunities_<date>.jsonl` for UI display.
 
 ---
 
@@ -764,7 +764,7 @@ To prevent any regression against the verified baseline code while maintaining c
 ┌────────────────────────────────────────────────────────────────────────────────────────────────────────┐
 │ TRADING ENGINE 2.0 LIVE TELEMETRY | UNIVERSE: 221 F&O | MODES: [PAPER, DELAYED, LIVE] | TIME: 10:15:32  │
 ├────────────────────────────────────────────────────────────────────────────────────────────────────────┤
-│ 🚨 ACTIVE BREAKOUT ALERTS (from Scoring Engine 3.1 via RMS)                                            │
+│ 🚨 ACTIVE BREAKOUT ALERTS (from RMS ActionableOpportunity w/ Qualifying Strikes)                       │
 │ Symbol     | Direction | Archetype Flag       | Spot Price | rVOL  | Created  | Elapsed | Available Strikes │
 │ TATAMOTORS | BULL      | FLAG_BULL_BREAKOUT   | 685.20     | 3.42x | 10:14:30 | 01m 02s | CE: 680, 685, 690 │
 │ BOSCHLTD   | BEAR      | PURE_BEAR_BREAKDOWN  | 49210.00   | 2.81x | 10:15:05 | 00m 27s | PE: 49500, 49000  │
@@ -869,6 +869,6 @@ tests/
 
 ## 8. Implementation Status & Verification
 
-Architecture 2.1, Scoring Engine 3.1 (`E10_W3_CAP3`), Core-Decoupled RMS, composite `origin_track` recovery/quarantine, proportional option convexity scaling, 21 active default tracks (including `volatility_expansion_ratchet` and `adaptive_regime_ratchet`), Signal-driven SHM lifecycle, IST logging, Admin/Health Web UI panels, and fixed-slot `SimDiskCache` are all implemented and verified (`171/171` passing tests). Ongoing enhancements and live-execution hardening live in [`IMPROVEMENTS.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/live/IMPROVEMENTS.md).
+Architecture 2.2 moves active target design to **Scoring Engine 4.0** (`Money-Flow ER` + `QuotesBroker` Snapshot Greeks + Deferred `RMSService` Dynamic Greeks `ATR_min` + Zero-ML `G0_LINEAR` scaling), keeping `3.1` (`e10`) preserved as a baseline toggle for `Dec 16` A–Z tests. Step-by-step code, UI, latency, and audit fixes are tracked in [`IMPLEMENTATION_MANIFEST_4_0.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/live/IMPLEMENTATION_MANIFEST_4_0.md) alongside pruned [`IMPROVEMENTS.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/live/IMPROVEMENTS.md).
 
 

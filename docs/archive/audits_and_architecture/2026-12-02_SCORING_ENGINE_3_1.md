@@ -1,9 +1,15 @@
+> [!WARNING]
+> **RETIRED PRODUCTION SPEC (`2026-12-05`) — Superseded by [`SCORING_ENGINE_4_0.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/sys/SCORING_ENGINE_4_0.md)**
+>
+> **Why `3.1` (`E10_W3_CAP3`) was retired**: Across `14` statutory-charge test days (`Nov 16 – Dec 04`, `₹250k`/track), `3.1` (`+₹2,484,373` Delayed, `10/14` green, `5.0%` DD) relied on unsigned `rVOL >= 2.0x` + strict `CLV >= 0.75` + `RoV >= 2.0x`, causing **`-₹167,966` chop bleed on blind `Dec 03`** while missing flow-backed `Dec 04` breakouts (`+₹699k` vs `4.0`'s `+₹919k`). Its static equity `ATR/Spread` shortcut assumed `Delta = 0.50` blindly regardless of contract DTE or premium. **Preserved Baseline**: `3.1` (`"scoring_mode": "e10"`) stays toggleable in config & `ColumnarSimEngine` for future Dec 16 A–Z comparison runs.
+
 # Alpha Scoring Engine 3.1: High-Performance Shared Memory Price Action Engine
 
-> **Document Type**: Quantitative Strategy & System Specification  
+> **Document Type**: Quantitative Strategy & System Specification *(ARCHIVED)*  
 > **Version**: 3.1 (`E10_W3_CAP3` Production Calibration, Tick-Level Parity & Signal-Resilient SHM)  
 > **Supersedes**: [`2026-11-26_SCORING_ENGINE_3_0.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/archive/audits_and_architecture/2026-11-26_SCORING_ENGINE_3_0.md)  
-> **Status**: Active Production Specification  
+> **Superseded By**: [`SCORING_ENGINE_4_0.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/sys/SCORING_ENGINE_4_0.md)  
+> **Status**: **Retired / Archived Baseline (`e10`)**  
 > **System Specs**: [`HIGH_LEVEL_DESIGN_2_0.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/sys/HIGH_LEVEL_DESIGN_2_0.md) | [`LOW_LEVEL_DESIGN_2_0.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/sys/LOW_LEVEL_DESIGN_2_0.md) | [`EXECUTION_TRACKS.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/sys/EXECUTION_TRACKS.md)  
 > **Empirical Studies**: [`EXPERIMENT_45_51_LEGACY_SUMMARY.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/archive/experiments/pre_cycle1_45_51/2026-12-02_EXPERIMENT_45_51_LEGACY_SUMMARY.md) | [`SIMULATION_HYPOTHESIS_REPORT.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/archive/experiments/pre_cycle1_45_51/2026-12-02_SIMULATION_HYPOTHESIS_REPORT.md) | [`SCORING_FALSE_POSITIVE_ANALYSIS.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/archive/experiments/pre_cycle1_45_51/2026-11-25_SCORING_FALSE_POSITIVE_ANALYSIS.md)  
 > **Source Code**: [`strategies/momentum/scoring_engine.py`](file:///Users/yorha/Documents/Trading%20Stuff/strategies/momentum/scoring_engine.py) | [`strategies/momentum/opportunity_pool.py`](file:///Users/yorha/Documents/Trading%20Stuff/strategies/momentum/opportunity_pool.py) | [`core/rms/rms_service.py`](file:///Users/yorha/Documents/Trading%20Stuff/core/rms/rms_service.py) | [`config/strategies.json`](file:///Users/yorha/Documents/Trading%20Stuff/config/strategies.json)  

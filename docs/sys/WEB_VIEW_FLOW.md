@@ -249,7 +249,10 @@ sequenceDiagram
 - **Batch Mode Support & Cross-Session Batch Reports**:
   - Run across a list of dates sequentially (`BATCH-<ts>`) with automatic run grouping, or group any ad-hoc completed runs (`__all__` / named batch snapshots).
   - Queue persists across job completions; switching to **Batch Analytics & Multi-Day Report** displays:
-    - Unified **Track Rankings & Performance Leaderboard** separable by `All / Paper / Paper Delayed` with metric pills (`Net P&L`, `45° Linear Consistency`, `Max Green Days %`, `Calmar`, `Profit Factor`, `Expectancy ₹/Tr`, `Lowest Max DD %`, `Delayed Retention %`, `Daily Sharpe`) and **Session-by-Session P&L Attribution**.
+    - Unified **Track Rankings & Performance Leaderboard** separable by `All / Paper / Paper Delayed` with metric pills (`Net P&L`, `45° Linear Consistency`, **`Highest Avg Rank`**, **`Highest Cum Rank` (2nd-order)**, `Calmar`, `Profit Factor`, `Expectancy ₹/Tr`, `Lowest Max DD %`, `Delayed Retention %`, `Daily Sharpe`) and **Session-by-Session P&L Attribution** (`Max Green Days` spotlight retired per 4.0 review).
+    - **Multi-Capital Mode**: Running multiple capital tiers spawns **each capital allocation as its own separate Batch** while reusing cached Parquet / indexed option depth structures.
+    - **Clear Local Cache Control**: Explicit Sim Lab button (`POST /api/sim/cache/clear`) purges stale `cache/simulations/*.dat/.idx.json` when scoring engines change.
+    - **Per-Mode Net Avg P&L Fix**: Live & Historical Review compute `avg_track_net_pnl` strictly per selected mode (fixing the prior cross-mode sum `avg_paper + avg_delayed` distortion), plus **Live End-to-End Latency Telemetry** (`tick_received_ts -> buy/sell/modify execution`, displaying rolling average system latency ms).
     - Paper vs. Paper-Delayed retention `%` and slippage cost (`₹`), fixed-color Spotlight Winner cards, and Multi-Batch side-by-side comparison.
     - Dual 1:1 Square Cumulative Multi-Day Charts: **Spotlight Winners Comparison (`BatchWinnersChart`)** with fixed metric colors and alternating colored dashes for multi-winners alongside **Track/Portfolio Equity & Underwater Drawdown (`BatchEquityDrawdownChart`)**.
     - Deterministic F&O Synthetic Basket & Breadth Market Regime tagging (`TREND_UP`, `TREND_DOWN`, `CHOPPY_RANGE`, `V_REVERSAL`, `HIGH_VOL_EXPIRY`), intraday window slicing (`OPENING`, `MIDDAY`, `CLOSING`), and Markdown / CSV export.
@@ -259,10 +262,10 @@ sequenceDiagram
 
 ---
 
-### 5.4 Tab 4: Live Setup Alerts
-- **Top Actionable Alerts Cards**:
-  - Highlights the 5 latest institutional breakout opportunities detected by Scoring Engine 3.1.
-  - Displays Symbol, Archetype Badge (`FLAG_BREAKOUT` / `PURE_IMPULSE`), Direction, Spot Trigger Price, rVOL multiple, CLV, and Time Elapsed.
+### 5.4 Tab 4: Live RMS Opportunities & Alerts (`AlertService`)
+- **RMS-Qualified Opportunity Feed**:
+  - Subscribes/reads **RMS-qualified `ActionableOpportunity` events** (post-Dynamic Greeks `ATR_min`, Spread, and Daily Cap gates — NOT unfiltered raw `SetupAlert` noise).
+  - Each alert card/row displays Symbol, Archetype Badge, Direction, Spot Price, `rVOL`, `CLV`, `flow_share`, **and the individual qualifying option contracts (`ITM2..OTM2`) with live Bid/Ask, Spread%, Delta/Gamma, and computed `ATR_min` hurdle vs Stock `ATR%`**.
 - **Intraday Alerts Table**:
   - Chronological, searchable log of all breakout signals emitted during the trading session.
 - **Candlestick Chart Engine**:
@@ -288,9 +291,10 @@ Organized via a clean **Operational Activity Dropdown** (`premarket`, `core`, `s
 
 ---
 
-### 5.7 Tab 6: System Health & Day's Log Inspector (`HealthService`)
+### 5.7 Tab 6: System Health & Separated Core/Strategy Logs (`HealthService`)
 - Persistent header sidebar badge polls `/api/health/status` globally across all tabs.
-- **Immediate `RED` Escalation**: Banner and sidebar badge turn **`RED`** immediately if any `ERROR`/`CRITICAL` log entry is recorded today (`YYYY-MM-DD` IST) or any registered PID in `logs/pids.json` is `DEAD` (`YELLOW` on today's `WARN` or active execution freeze, `GREEN` otherwise).
+- **Separated Core vs Strategy Tabs & Logs**: Separates Core Infrastructure (`feed_handler`, `candle_manager`, `quotes_broker`, `rms_service`, `market_recorder`, `web_server`) from Strategy / Execution (`scoring_engine`, `exec_<mode>_<track>`) into distinct process views and log inspectors.
+- **Alert Noise Suppression & Clear/Acknowledge Control**: Illiquid-strike skips log as `INFO` (never `WARN`), and an **Acknowledge / Clear Notifications** control (`POST /api/health/ack`) resets acknowledged red/yellow status badges cleanly until a newer unacknowledged error/warning occurs.
 - **Process, IPC & SHM Probe**: Displays live `PID`, `Tier`, `CPU%`, `RSS MB`, `Uptime`, per-process today error/warn counts, IPC socket presence, and `shm_ohlc_221` readiness across both `/tmp/shm_ohlc_221.shm` (`mmap_tmp`) and POSIX `SharedMemory` (`posix_shm`).
 - **Day's Structured Log Inspector**: Date-filtered structured viewer supporting per-file (`logs/*.log`) selection, level pills (`ALL`, `ERROR`, `WARN`, `INFO`), and full-text logger/message search.
 

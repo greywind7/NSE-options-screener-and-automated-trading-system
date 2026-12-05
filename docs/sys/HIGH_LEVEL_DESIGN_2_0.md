@@ -1,9 +1,9 @@
 # High-Level Design (HLD) Specification 2.0: Modular Distributed Trading Engine
 
 > **Document Type**: High-Level System Architecture & Operational Guide  
-> **Version**: 2.1 (Distributed Multi-Process, POSIX/mmap SHM, ZeroMQ IPC, Core-Decoupled RMS, Web Control Plane & Sim Disk Cache)  
-> **Last Updated**: 2026-11-28 | **Status**: Active Source-of-Truth Specification  
-> **Companion Specs**: [`LOW_LEVEL_DESIGN_2_0.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/sys/LOW_LEVEL_DESIGN_2_0.md) | [`SCORING_ENGINE_3_1.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/sys/SCORING_ENGINE_3_1.md) | [`EXECUTION_TRACKS.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/sys/EXECUTION_TRACKS.md) | [`WEB_VIEW_FLOW.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/sys/WEB_VIEW_FLOW.md)  
+> **Version**: 2.2 (Scoring Engine 4.0 Money-Flow + Deferred RMS Dynamic Greeks ATR, Snapshot-Only Greeks, UI Review/Batch/Health Upgrades)  
+> **Last Updated**: 2026-12-05 | **Status**: Active Target Specification (`IMPLEMENTATION_MANIFEST_4_0.md`)  
+> **Companion Specs**: [`LOW_LEVEL_DESIGN_2_0.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/sys/LOW_LEVEL_DESIGN_2_0.md) | [`SCORING_ENGINE_4_0.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/sys/SCORING_ENGINE_4_0.md) *(Supersedes [`2026-12-02_SCORING_ENGINE_3_1.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/archive/audits_and_architecture/2026-12-02_SCORING_ENGINE_3_1.md))* | [`EXECUTION_TRACKS.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/sys/EXECUTION_TRACKS.md) | [`WEB_VIEW_FLOW.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/sys/WEB_VIEW_FLOW.md)  
 > **Archived ADRs**: [`2026-11-28_ADR_SPEC_2_0.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/archive/audits_and_architecture/2026-11-28_ADR_SPEC_2_0.md) | **Roadmap / Done**: [`IMPROVEMENTS.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/live/IMPROVEMENTS.md), [`TASKS_DONE.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/live/TASKS_DONE.md)
 
 ---
@@ -49,7 +49,7 @@ flowchart TB
     end
 
     subgraph ALPHA["3. Signal & Opportunity Tier"]
-        SE["ScoringEngine3 (200Hz Spin Loop, E10_W3_CAP3)\nstrategies/momentum/scoring_engine.py"]
+        SE["ScoringEngine4 (200Hz Spin Loop, Money-Flow ER)\nstrategies/momentum/scoring_engine.py"]
         SHM -.->|"Lock-Free Seqlock Read (< 2 us)"| SE
         SE -->|"ZMQ PUB: scoring_alerts_pub.ipc"| RMS
         RMS -->|"ZMQ PUB: rms_strike_pub.ipc\n(OPP.<strategy_id>.<symbol>)"| EXEC
@@ -97,44 +97,44 @@ Trading Stuff/
 │   ├── system.json                       # IPC socket URLs, buffer sizes, SHM parameters, log thresholds
 │   ├── instruments.json                  # Exchange filters, WS shard caps, manifest/filtered paths
 │   ├── execution.json                    # paper, paper_delayed, sim, live (Groww) parameters & freeze times
-│   ├── strategies.json                   # Scoring Engine 3.1 (E10_W3_CAP3), option_convexity_scaling, risk gates
+│   ├── strategies.json                   # Scoring Engine 4.0 (ER + Dyn ATR, 3.1 'e10' baseline preserved), OptScale, risk gates
 │   └── tracks/
 │       ├── default.json                  # Active 23-track ensemble (9 v1 + 14 v2 tracks incl. 7 *_runner twins)
 │       ├── v1.json                       # 9 active v1 tracks (fast_momentum, trend_pullback, trend_pullback_runner)
 │       └── v2.json                       # 14 active multi-regime v2 tracks (incl. 6 *_runner uncapped tracks)
 ├── core/
 │   ├── auth/                             # Upstox OAuth & Groww TOTP token generators
-│   ├── candles/                          # CandleManager & SHM layout/lifecycle signaling (shm_layout.py)
+│   ├── candles/                          # CandleManager (Lee-Ready buy/sell vol) & SHM layout/lifecycle (shm_layout.py)
 │   ├── common/                           # ipc_schemas.py, logging_utils.py (IST), symbol_utils.py, time_utils.py
 │   ├── config/                           # ConfigManager & trading calendar/schedule helpers
 │   ├── feed/                             # Dual-WS FeedHandler, Upstox protobuf parser, ProtectedPositionRegistry, Replay
 │   ├── instruments/                      # Instrument master sync, F&O filter, subscription manifest, cleanup
 │   ├── ops/                              # Canonical operational helpers shared between runner.py & Web Admin
-│   ├── quotes/                           # QuotesBroker (LVC, reference-counted XPUB streams, REQ/REP snapshots)
+│   ├── quotes/                           # QuotesBroker (LVC w/ Greeks for snapshots, XPUB stream quotes-only, 1s HB)
 │   ├── recorder/                         # Lossless dual-stream Parquet MarketRecorder
-│   ├── rms/                              # Decoupled RMSService (strike resolution, gates, daily alert cap) & ModeRiskManager
+│   ├── rms/                              # Decoupled RMSService (strike resolution, Dynamic Greeks ATR_min, cap) & ModeRiskManager
 │   └── volume/                           # 30-day 1m baseline volume indexer
 ├── strategies/
-│   └── momentum/                         # ScoringEngine3 (SHM spin-loop) & OpportunityPool
+│   └── momentum/                         # ScoringEngine4 (ER 4.0 + 3.1 e10 baseline switch) & OpportunityPool
 ├── common/
-│   ├── interfaces.py                     # ExecutionContext, OrderRequest/Result, TradeState (with origin_track/sub_track_rule)
+│   ├── interfaces.py                     # ExecutionContext, OrderRequest/Result (w/ tick latency ts), TradeState
 │   └── tracks/                           # BaseTrack, CompositeTrack, v1/v2 tracks + VolatilityExpansionRatchet & AdaptiveRegimeRatchet
 ├── execution/
 │   └── superstructures/                  # BaseSuperstructure (--continue recovery & quarantine), Paper, Delayed, Live
 ├── simulation/
-│   └── columnar_sim_engine.py            # Event-driven chronological min-heap backtester (Polars + SHM + production parity)
+│   └── columnar_sim_engine.py            # Event-driven min-heap backtester (Polars + SHM + date-gated Pre-Greeks fallback)
 ├── web/
 │   ├── server.py                         # aiohttp HTTP + WebSocket API server
-│   ├── live_service.py                   # Live MTM streamer & journal aggregator
-│   ├── historical_service.py             # Past-session journal reader & overview API
-│   ├── alert_service.py                  # Live/historical setup alerts & SHM candle overlay
+│   ├── live_service.py                   # Live MTM, per-mode Net Avg P&L, latency telemetry & journal aggregator
+│   ├── historical_service.py             # Past-session journal reader & mode-safe overview API
+│   ├── alert_service.py                  # RMS-qualified ActionableOpportunity feed & SHM candle overlay
 │   ├── candle_service.py                 # 5m OHLCV aggregation for UI modals
-│   ├── simulation_service.py             # Multiprocess simulation orchestration & batch history
+│   ├── simulation_service.py             # Multiprocess simulation orchestration, multi-capital batches & disk cache clear
 │   ├── sim_disk_cache.py                 # Per-(date, mode, track) fixed-slot binary disk cache & index
-│   ├── batch_analytics.py                # Cross-session leaderboard, drawdown, Calmar & CSV/MD export
+│   ├── batch_analytics.py                # Cross-session Avg Rank, 2nd-Order Cum Rank, DD, Calmar & CSV/MD export
 │   ├── regime_classifier.py              # Session market regime classifier & cache
 │   ├── admin_service.py                  # Operational UI control plane & audit log
-│   ├── health_service.py                 # Process/IPC/SHM liveness probes & IST log inspector
+│   ├── health_service.py                 # Split Core/Strategy health probes, Ack reset & IST log inspector
 │   └── static/                           # Hamburger-collapsible sidebar SPA & charts
 ├── ui/                                   # Legacy curses dashboard (retired in favor of Web UI)
 ├── scripts/                              # Distributed process launcher (run_distributed.py) & experiment runners
@@ -142,21 +142,21 @@ Trading Stuff/
 │   ├── index/                            # 30-day volume indices (index.json, index_YYYYMMDD.json)
 │   └── manifest/                         # Generated WS/poll subscription manifests
 ├── logs/
-│   ├── alerts/                           # Setup alerts archives (alerts_YYYY-MM-DD.jsonl)
+│   ├── alerts/                           # Setup alerts & RMS ActionableOpportunity archives
 │   ├── exec_logs/                        # Service logs (*.log in standardized IST format)
 │   ├── trade_journals/                   # Execution CSV/JSONL archives
 │   ├── pids.json                         # Live distributed process registry
 │   └── active_positions.json             # ProtectedPositionRegistry persistence
 ├── recordings/YYYY-MM-DD/
 │   ├── equity_ticks.parquet              # Lossless cash equity ticks
-│   ├── option_depth.parquet              # Lossless 5-level option order book ticks
+│   ├── option_depth.parquet              # Lossless 5-level option order book ticks + Live Greeks
 │   └── journal/                          # Session trade journals (journal_<mode>_<track>.jsonl + quarantined_legacy_trades.jsonl)
 ├── cache/simulations/                    # Per-date append-only fixed-slot binary caches (*.dat & *.idx.json)
 ├── docs/
-│   ├── sys/                              # Source-of-truth HLD, LLD, Scoring 3.1, Execution Tracks, Web View Flow
-│   ├── live/                             # TASKS_DONE.md, IMPROVEMENTS.md, benchmarks & empirical studies
-│   └── archive/                          # ADRs, historical evolution docs & superseded audits
-└── tests/                                # Automated unittest suites across 28 test files (171 tests)
+│   ├── sys/                              # Source-of-truth HLD, LLD, Scoring 4.0, Execution Tracks, Web View Flow
+│   ├── live/                             # Implementation Manifest, TASKS_DONE.md, pruned IMPROVEMENTS.md & journals
+│   └── archive/                          # ADRs, historical evolution docs, retired 3.1 spec & daily logs
+└── tests/                                # Automated unittest suites across 28+ test files
 ```
 
 ---
@@ -175,19 +175,16 @@ Trading Stuff/
 - **Explicit Consumer Signaling**: `SHM_CONSUMER_ROLES` (`scoring_engine`, `web_server`) handle `SHM_SIGNAL_DETACH` (`SIGUSR1`) and `SHM_SIGNAL_REATTACH` (`SIGUSR2`). When `CandleManager` starts/restarts or stops, or when health checks clean an orphaned SHM while `CandleManager` is offline, live consumers cleanly release and reattach handles without interfering with `exec_*` processes (where `SIGUSR1`/`SIGUSR2` control freeze/unfreeze).
 
 ### 3.3 Ticker Plant & Core-Decoupled RMS (`core/quotes/`, `core/rms/`)
-- **`QuotesBroker`**: Maintains an in-memory Last Value Cache (`LVC`), answers synchronous `REQ/REP` snapshots (`ipc:///tmp/quotes_router.ipc`), and streams ref-counted `QUOTE.*`, equity LTP updates, and 1.0s `HEARTBEAT` messages over `ipc:///tmp/quotes_stream.ipc`.
-- **Decoupled `RMSService`**: Runs independently in the Core tier (`runner.py core --rms` or standalone `rmsservice`), resolves `ITM2..OTM2` contracts against live quotes, enforces `max_spread_pct = 0.03` (3%), ATR-vs-spread move guard (`atr_spread_gate_mult = 2.0`), zero synthetic quote fabrication, and daily alert cap (`max_alerts_per_symbol_per_day = 3`), publishing `ActionableOpportunity` packets on `OPP.<strategy_id>.<symbol>`.
+- **`QuotesBroker`**: Maintains an in-memory Last Value Cache (`LVC`) retaining live `bid`/`ask`/depth **plus option Greeks** (`delta`, `gamma`, `theta`, `vega`, `iv`, `oi`). Synchronous `ROUTER` snapshots (`GET_QUOTES` / `GET_SNAPSHOT` on `ipc:///tmp/quotes_router.ipc`) transmit Greeks cleanly to `RMSService`; streaming `XPUB` updates (`QUOTE.*` on `ipc:///tmp/quotes_stream.ipc`) omit Greeks fields so execution tracks incur zero extra payload overhead.
+- **Decoupled `RMSService`**: Runs independently in the Core tier (`runner.py core --rms` or standalone `rmsservice`), resolves `ITM2..OTM2` contracts against `QuotesBroker` snapshots, enforces `max_spread_pct = 0.03`, **deferred Dynamic Greeks `ATR_min` gating (`solve_dynamic_atr_min`, `DYN_ATR_TIGHT`)**, `passes_atr_spread_gate`, zero synthetic quote fabrication, and daily alert cap (`max_alerts_per_symbol_per_day = 3`), publishing `ActionableOpportunity` packets (with individual qualifying option contracts!) on `OPP.<strategy_id>.<symbol>` for both execution tracks and Web UI Alerts.
 
 ---
 
 ## 4. Alpha Detection, Execution Tracks & Risk Governance
 
-### 4.1 Scoring Engine 3.1 (`E10_W3_CAP3`)
-- Full quantitative rules live in [`SCORING_ENGINE_3_1.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/sys/SCORING_ENGINE_3_1.md).
-- Operates a 200 Hz lock-free spin-loop over `shm_ohlc_221` evaluating two binary price-action archetypes:
-  1. **Structured Flag Breakout / Breakdown**: 1–3 bar impulsive pole + 2–5 bar tight consolidation (50% retracement invariant tested first, top-25% pole height zone buffer) breaking OLS resistance/support with $\text{RoV} \ge 2.0\times$ and $\text{CLV} \ge 0.75$.
-  2. **Pure 3-Candle Impulse**: Directional breakout beyond the 3-bar extreme with $\ge 0.45\%$ 3-bar expansion, minimum 15s candle dwell time (`min_candle_elapsed_sec = 15.0`), $\text{rVOL} \ge 2.0\times$, and $\text{CLV} \ge 0.75$.
-- Alerts are deduplicated and prioritized by `rVOL` descending inside `OpportunityPool` before hitting `RMSService`.
+### 4.1 Scoring Engine 4.0 (`ER_RV25 + Deferred RMS Dynamic ATR_min`)
+- Full mathematical equations & non-quant walkthrough live in [`SCORING_ENGINE_4_0.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/sys/SCORING_ENGINE_4_0.md) (while retired `3.1` [`2026-12-02_SCORING_ENGINE_3_1.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/archive/audits_and_architecture/2026-12-02_SCORING_ENGINE_3_1.md) stays toggleable as `"scoring_mode": "e10"` for comparative A–Z testing).
+- Operates a 200 Hz lock-free spin-loop over `shm_ohlc_221` evaluating directional money-flow (`buy_volume`/`sell_volume` Lee-Ready uptick/downtick tracking in `CandleManager`), `rVOL >= 2.5x`, `CLV >= 0.55`, `RoV >= 1.5x`, and body-normalized `effort_res` (`>= 1.10` Flag / `>= 1.25` Pure) **without** an equity ATR gate, delegating per-contract Dynamic ATR qualification cleanly to `RMSService`.
 
 ### 4.2 Execution Tracks, Composite Determinism & Convexity Scaling
 - Full catalog lives in [`EXECUTION_TRACKS.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/sys/EXECUTION_TRACKS.md).

@@ -15,14 +15,14 @@ In the Antigravity architecture, **signal generation** and **trade execution** a
 
 ```mermaid
 flowchart LR
-    A["CandleManager\n(SHM / Seqlock)"] --> B["Scoring Engine 3.1\n(Pole & Flag Edge)"]
-    B --> C["RMS Service\n(Opportunity Pool & Strike Filter)"]
+    A["CandleManager\n(SHM / Seqlock + Flow)"] --> B["Scoring Engine 4.0\n(Money-Flow ER Edge)"]
+    B --> C["RMS Service\n(Dynamic Greeks ATR_min & Strike Filter)"]
     C --> D["Execution Tracks\n(v1 Baseline & v2 Multi-Regime)"]
     D --> E["Order Manager / Sim Engine\n(Broker Gateway / Parquet Replay)"]
 ```
 
-1. **Scoring Engine 3.1** discovers technical price-volume market edges (Bull/Bear Flags, Contraction Breakouts) and emits high-probability `SetupAlert` events containing structural boundaries (`pole_high`, `pole_low`, `flag_high`, `flag_low`, `atr`, `rvol`, `clv`).
-2. **RMS Service / Simulation Engine** resolves tradable strike candidates (`ITM2`, `ITM1`, `ATM`, `OTM1`, `OTM2`) based on option chain liquidity, spread constraints, and delta profiles.
+1. **Scoring Engine 4.0** (retiring [`3.1`](file:///Users/yorha/Documents/Trading%20Stuff/docs/archive/audits_and_architecture/2026-12-02_SCORING_ENGINE_3_1.md), see [`SCORING_ENGINE_4_0.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/sys/SCORING_ENGINE_4_0.md)) discovers directional money-flow price-volume edges (`flow_share`, `effort_res`, `rVOL >= 2.5x`, `CLV >= 0.55`) and emits `SetupAlert` events containing structural boundaries (`pole_high`, `pole_low`, `flag_high`, `flag_low`, `atr`, `rvol`, `clv`). *(The `3.1` `e10` rule set remains selectable via config for future A–Z comparative runs.)*
+2. **RMS Service / Simulation Engine** queries `QuotesBroker` snapshots (with option Greeks) and resolves tradable strike candidates (`ITM2..OTM2`) using spread constraints, dynamic option-derived `ATR_min`, and date-gated pre-Greeks fallbacks.
 3. **Execution Tracks** own the operational lifecycle of a position:
    - Specific moneyness / delta selection.
    - Initial stop-loss (SL) and target price calibration.

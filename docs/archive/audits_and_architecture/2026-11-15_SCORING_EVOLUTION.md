@@ -1,9 +1,9 @@
-# Scoring Evolution: From Static Thresholds to Quantitative Momentum 3.1
+# Scoring Evolution: From Static Thresholds to Quantitative Momentum 4.0
 
 > **Document Type**: Quantitative Alpha & Signal Evolution Record  
 > **Status**: Active Living History Document  
-> **Current Active Spec**: [`SCORING_ENGINE_3_1.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/sys/SCORING_ENGINE_3_1.md)  
-> **Superseded 3.0 Spec**: [`2026-11-26_SCORING_ENGINE_3_0.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/archive/audits_and_architecture/2026-11-26_SCORING_ENGINE_3_0.md)  
+> **Current Active Spec**: [`SCORING_ENGINE_4_0.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/sys/SCORING_ENGINE_4_0.md)  
+> **Superseded Specs**: [`2026-12-02_SCORING_ENGINE_3_1.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/archive/audits_and_architecture/2026-12-02_SCORING_ENGINE_3_1.md) *(3.1)* | [`2026-11-26_SCORING_ENGINE_3_0.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/archive/audits_and_architecture/2026-11-26_SCORING_ENGINE_3_0.md) *(3.0)*  
 > **High-Level Design**: [`HIGH_LEVEL_DESIGN_2_0.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/sys/HIGH_LEVEL_DESIGN_2_0.md)  
 > **Low-Level Design**: [`LOW_LEVEL_DESIGN_2_0.md`](file:///Users/yorha/Documents/Trading%20Stuff/docs/sys/LOW_LEVEL_DESIGN_2_0.md)  
 > **Archived Specs**: [`docs/archive/`](file:///Users/yorha/Documents/Trading%20Stuff/docs/archive)  
@@ -18,20 +18,17 @@ The methodology for detecting explosive institutional breakouts has evolved thro
 flowchart LR
     A["Version Alpha\n(Static rVOL Threshold)"] -->|"Morning Skew & False Positives"| B["Scoring 1.0 & 2.0\n(100-Point Linear Score & Regime Bonus)"]
     B -->|"Dud Inflation & Winner Clamping"| C["Scoring Engine 3.0\n(Zero Continuous Score & Physical Invariants)"]
-    C -->|"Empirical 45/51-Exp Calibration\n(15s Dwell, Top-25% Zone, 0.45% Exp, Cap 3)"| D["Scoring Engine 3.1\n(E10_W3_CAP3 & Tick Parity)"]
+    C -->|"45/51-Exp Calibration\n(15s Dwell, Flag 0.25, 0.45% Exp, Cap 3)"| D["Scoring Engine 3.1\n(E10_W3_CAP3 — Retired Baseline)"]
+    D -->|"Signed Tick Flow + rVOL 2.5x\n+ RMS Dynamic Greeks ATR_min"| E["Scoring Engine 4.0\n(Current Production Target)"]
 ```
 
-| Dimension | Version Alpha | Scoring 1.0 & 2.0 | Scoring Engine 3.0 (Baseline) | Scoring Engine 3.1 (Current) |
-| :--- | :--- | :--- | :--- | :--- |
-| **Philosophy** | Single indicator threshold | Continuous arithmetic sum ($0–100$) | Strict physical price action invariants | Calibrated physical invariants (`E10_W3_CAP3`) + RMS liquidity governance |
-| **Market Regime** | Ignored | Nifty 50 modifier ($+10$ / $-25$) | Decoupled (Intrinsic stock volume & alpha) | Decoupled (`midday_freeze=false`; ATR/spread liquidity guard in RMS) |
-| **Scoring Formula** | $\text{Vol} > \text{Threshold}$ | $\sum w_i f_i + \text{Regime}$ | Binary Invariant Validation ($\text{True} / \text{False}$) | Binary Invariants + `min_pole_pct >= 0.5%`, `15s` dwell, `0.45%` 3-bar expansion |
-| **rVOL Metric** | Day cumulative ratio | Rolling 60-minute window | Strict current 5m candle with 1m linear extrapolation | Strict current 5m SHM candle (`rvol >= 2.0`) + RoV vs contraction/3-bar baseline |
-| **Pattern Models** | None | Ad-hoc threshold flags | Flag Contraction + Pure 3-Candle Impulse | Dynamic backward-extended/trimmed Flag (Top-25% OLS floor) + Pure Impulse |
-| **Reversal Guard** | None | None | 50% Pole Retracement Guard (Evaluated First) | 50% Pole Retracement + 5-bar recent-pole / 3-bar breakout cooldowns |
-| **Wick Guard** | None | None | Close Location Value ($\text{CLV} \ge 0.75$) | $\text{CLV} \ge 0.75$ + `15s` intrabar maturity (`min_candle_elapsed_sec`) |
-| **Range / Liquidity** | None | None | Directional Thrust $\ge 2.0\times \max(\overline{\text{Thrust}}_3, 0.35\text{ATR})$ | Thrust + `pure_3bar_expansion >= 0.45%` + downstream ATR/Spread & `3/sym/day` cap |
-| **Evaluation Time**| 50–200 ms | 15–40 ms (Pandas loops) | $< 2\ \mu\text{s}$ per stock (NumPy SHM spin) | $< 2\ \mu\text{s}$ per stock (`symbol_indices` per-tick + 200 Hz SHM + signal detach/reattach) |
+| Dimension | Version Alpha | Scoring 1.0 & 2.0 | Scoring Engine 3.0 | Scoring Engine 3.1 (`E10` Retired) | **Scoring Engine 4.0 (Current)** |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **Philosophy** | Single volume filter | `0–100` linear sum | Binary price/vol invariants | Calibrated physical invariants | **Signed order-flow Effort-vs-Result + per-option Greeks hurdles** |
+| **rVOL & Flow** | Cumulative ratio | 60m rolling window | 5m SHM `rVOL >= 2.0` | `rVOL >= 2.0`, unsigned vol | **`rVOL >= 2.5` + Lee-Ready uptick/downtick `flow_share >= 0.58/0.60`** |
+| **Candle Shape** | None | Micro-tick velocity | `CLV >= 0.75`, `RoV >= 2.0` | `CLV >= 0.75`, `15s`, `0.45%` 3-bar | **`effort_res` (`flow*rVOL*body/ATR >= 1.10/1.25`), `CLV >= 0.55`, `RoV >= 1.5`, `0.40%` 3-bar** |
+| **Volatility Gate** | None | None | None | Static `ATR/Spread >= 2.0x` (`Delta=0.5` fixed) | **Deferred to `RMSService` via quadratic `solve_dynamic_atr_min(Ask, Spread, Delta, Gamma, Theta)`** |
+| **14d Delayed Result** | — | — | Bleed Post-Expiry | `+₹2.48M` (`10/14` grn, `D03 -₹168k`) | **`+₹3.96M` (`14/14` grn, `0.0%` DD, `D03 +₹269k`, `23/23` positive tracks)** |
 
 ---
 
@@ -167,12 +164,13 @@ Systematic `45`- and `51`-hypothesis experimentation (`Nov 16 – Dec 01, 2026` 
 | **Alpha** | Oct 2026 | Static volume threshold | Flooded with morning outliers and false chop |
 | **1.0 & 2.0** | Nov 2026 | 100-Point 4-pillar sum + Nifty regime | Curve-fitting trap, dud inflation, counter-trend clamping |
 | **3.0** | Nov 2026 | Zero continuous score, physical invariants, 50% retracement | Foundation invariant engine (`H0_BASELINE`); over-traded post-expiry |
-| **3.1** | Dec 2026 | `E10_W3_CAP3` calibration (`15s`, `Flag 0.25`, `3Bar 0.45%`, `Cap 3`, ATR/Spread, SHM signals) | **Current Active Production Spec** |
+| **3.1** | Dec 2026 (`02`) | `E10_W3_CAP3` calibration (`15s`, `Flag 0.25`, `3Bar 0.45%`, `Cap 3`, ATR/Spread, SHM signals) | Retired to archive (`Dec 05`); preserved via `e10` config baseline (`D03 -₹168k`) |
+| **4.0** | Dec 2026 (`05`) | **Effort-vs-Result (`rVOL >= 2.5`, Lee-Ready `flow_share >= 0.58/0.60`, `CLV >= 0.55`) + Deferred RMS Dynamic Greeks `ATR_min` + Zero-ML `G0_LINEAR`** | **Current Active Target Spec (`+₹3.96M` 14d Delayed, `14/14` grn, `0.0%` DD)** |
 
-### What Would Trigger a Next-Generation Scoring Engine (`3.2` / `4.0`)?
-Following retirement of the `45/51`-track intraday momentum tuning series (`2026-12-02`), a radically different strategy generation would be justified along these empirical findings:
-- **Post-Expiry Transaction Tax Drag & Body Expansion (`E15` Insight)**: With statutory charges consuming the majority of gross post-expiry gains, pure-candle body expansion (`Body >= 0.35%`, tested in `E15`) emerged as a strong chop filter (`₹52,979` Post-Expiry DD vs `₹192,955` in `E10`).
-- **Option Greeks & Term-Structure Filtering**: Now that Upstox v3 Option Greeks (`delta`, `gamma`, `theta`, `vega`, `iv`, `oi`) are recorded live into `option_depth.parquet` (`2026-12-01`), next-generation entries can price IV skew, theta decay, and post-expiry delta efficiency directly rather than relying purely on underlying spot breakouts.
-- **Order Flow Imbalance & Multi-Day Structural Anchoring**: Incorporating Level-2 / Level-3 depth imbalance (C++ / cumulative delta) alongside Volume Profile Value Area (`VAH` / `VAL`) and anchored VWAP structural levels.
+### Historical Milestones & Next-Horizon Candidates (`Dec 16+` Validation)
+1. **Engine 4.0 Core Upgrades (Cycle 1–2 & Manifest 2, `Dec 04–05`)**:
+   - **Lee-Ready Tick Flow Separation**: Eliminates balanced two-sided chop (`Dec 03` swung **`+₹437k`** from `-₹168k` to `+₹269k`).
+   - **Per-Option Dynamic Greeks `ATR_min` in `RMSService`**: Solves $\Omega(m\text{ATR}) + \frac{1}{2}\Lambda_\Gamma(m\text{ATR})^2 = H_{\text{eff}}$ via live `QuotesBroker` snapshots (`+₹3.64M -> +₹3.96M`, **`14/14` green**, `5/5` Live Greeks days won), with pre-Greeks assumed-Delta strictly isolated to `< 2026-11-30`.
+   - **Zero-ML Safety Over Premature ML**: Testing proved plain `G0_LINEAR` option scaling outperformed ML on `ER + DynATR`, keeping Engine 4.0 lean and transparent while preserving `EXP-B1` (`recent_pole` flow bypass) and `Hybrid Greeks` ML exits for `Dec 16` Stage A & B A–Z testing (`<= 7 DTE` Live Gamma included).
 
 
